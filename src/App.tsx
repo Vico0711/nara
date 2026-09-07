@@ -5,13 +5,14 @@ import {
   MessageSquareText,
   Network,
   NotebookPen,
-  Send,
   ShieldCheck,
   type LucideIcon,
 } from "lucide-react";
 import "./App.css";
 
 import { useCoreStatus } from "./hooks/useCoreStatus";
+import { ConversationView } from "./components/ConversationView";
+import { useOllamaStatus } from "./hooks/useOllamaStatus";
 
 type SectionId = "conversation" | "notes" | "activity" | "system";
 
@@ -49,38 +50,21 @@ const sections: Section[] = [
   },
 ];
 
-function NaraPresence() {
-  return (
-    <div
-      className="nara-presence"
-      role="img"
-      aria-label="Representación visual de NARA mediante nodos"
-    >
-      <svg className="presence-network" viewBox="0 0 240 240">
-        <line x1="120" y1="120" x2="120" y2="24" />
-        <line x1="120" y1="120" x2="211" y2="88" />
-        <line x1="120" y1="120" x2="187" y2="199" />
-        <line x1="120" y1="120" x2="53" y2="199" />
-        <line x1="120" y1="120" x2="29" y2="88" />
-
-        <circle cx="120" cy="24" r="5" />
-        <circle cx="211" cy="88" r="5" />
-        <circle cx="187" cy="199" r="5" />
-        <circle cx="53" cy="199" r="5" />
-        <circle cx="29" cy="88" r="5" />
-      </svg>
-
-      <div className="presence-core">N</div>
-    </div>
-  );
-}
-
 function App() {
   const [activeSection, setActiveSection] =
     useState<SectionId>("conversation");
 
     const coreState = useCoreStatus();
     const coreConnected = coreState === "online";
+    const ollamaState = useOllamaStatus(coreConnected);
+    const ollamaReady = ollamaState === "ready";
+
+    const ollamaStateLabel = {
+      checking: "Comprobando",
+      ready: "Conectado",
+      "missing-model": "Modelo ausente",
+      offline: "Sin conexión",
+    }[ollamaState];
 
     const coreStateLabel = {
       checking: "Comprobando núcleo",
@@ -134,52 +118,11 @@ function App() {
 
         <main className="content">
           {activeSection === "conversation" ? (
-            <section className="conversation-view">
-              <div className="welcome-content">
-                <NaraPresence />
-
-                <p className="assistant-name">NARA</p>
-                <h2>La interfaz está preparada.</h2>
-                <p>
-                  {coreState === "checking"
-                    ? "Comprobando la disponibilidad del núcleo local..."
-                    : coreConnected
-                      ? "El núcleo local está conectado. El siguiente paso será integrar el modelo de conversación."
-                      : "El núcleo local no está respondiendo. Inícialo para habilitar las funciones de NARA."}
-                </p>
-
-                <div className="capability-list">
-                  <span>Interfaz local</span>
-                  <span>Nodos de bajo consumo</span>
-                  <span>Acciones con permisos</span>
-                </div>
-              </div>
-
-              <form
-                className="composer"
-                onSubmit={(event) => event.preventDefault()}
-              >
-                <textarea
-                  aria-label="Mensaje para NARA"
-                  placeholder={
-                    coreConnected
-                      ? "El chat se habilitará al conectar Ollama..."
-                      : "Inicia el núcleo local para continuar..."
-                  }
-                  rows={2}
-                  disabled
-                />
-                <button
-                  type="submit"
-                  disabled
-                  aria-label="Enviar mensaje"
-                  title="Núcleo todavía no conectado"
-                >
-                  <Send size={19} />
-                </button>
-              </form>
-            </section>
-          ) : (
+              <ConversationView
+                coreConnected={coreConnected}
+                ollamaReady={ollamaReady}
+              />
+            ) : (
             <section className="placeholder-view">
               <div className="placeholder-icon">
                 <ActiveIcon size={30} strokeWidth={1.6} />
@@ -216,7 +159,9 @@ function App() {
           </li>
           <li>
             <span>Ollama</span>
-            <strong>Sin conexión</strong>
+            <strong className={ollamaReady ? "ready" : ""}>
+              {ollamaStateLabel}
+            </strong>
           </li>
           <li>
             <span>Memoria</span>

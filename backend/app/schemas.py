@@ -61,3 +61,9 @@ class ChatResponse(BaseModel):
     reply: str
     model: str
     duration_ms: int | None = None
+class DatabaseStatusResponse(BaseModel):
+    service: Literal["sqlite"]
+    online: bool
+    schema_version: int
+    audit_event_count: int
+    location: Literal["local_app_data"]

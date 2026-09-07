@@ -1,8 +1,15 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
+from .database import (
+    get_database_status,
+    initialize_database,
+    record_audit_event,
+)
 from .ollama_client import (
     OllamaError,
     OllamaTimeoutError,
@@ -11,15 +18,39 @@ from .ollama_client import (
 from .schemas import (
     ChatRequest,
     ChatResponse,
+    DatabaseStatusResponse,
     HealthResponse,
     OllamaStatusResponse,
 )
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    initialize_database()
+
+    record_audit_event(
+        event_type="core.started",
+        outcome="success",
+        source="nara-core",
+        details={"version": "0.1.0"},
+    )
+
+    try:
+        yield
+    finally:
+        record_audit_event(
+            event_type="core.stopped",
+            outcome="success",
+            source="nara-core",
+            details={"version": "0.1.0"},
+        )
 
 
 app = FastAPI(
     title="NARA Core",
     description="Núcleo local del asistente personal NARA.",
     version="0.1.0",
+    lifespan=lifespan,
 )
 
 app.add_middleware(
@@ -47,7 +78,26 @@ async def health() -> HealthResponse:
     )
 
 
-@app.get("/ollama/status", response_model=OllamaStatusResponse)
+@app.get(
+    "/database/status",
+    response_model=DatabaseStatusResponse,
+)
+async def database_status() -> DatabaseStatusResponse:
+    schema_version, audit_event_count = get_database_status()
+
+    return DatabaseStatusResponse(
+        service="sqlite",
+        online=True,
+        schema_version=schema_version,
+        audit_event_count=audit_event_count,
+        location="local_app_data",
+    )
+
+
+@app.get(
+    "/ollama/status",
+    response_model=OllamaStatusResponse,
+)
 async def ollama_status() -> OllamaStatusResponse:
     return await ollama_client.get_status()
 

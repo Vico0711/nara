@@ -1,17 +1,19 @@
 from datetime import datetime, timezone
-from typing import Literal
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
 
-
-class HealthResponse(BaseModel):
-    service: str
-    display_name: str
-    version: str
-    status: Literal["online"]
-    timestamp: datetime
+from .ollama_client import (
+    OllamaError,
+    OllamaTimeoutError,
+    ollama_client,
+)
+from .schemas import (
+    ChatRequest,
+    ChatResponse,
+    HealthResponse,
+    OllamaStatusResponse,
+)
 
 
 app = FastAPI(
@@ -29,7 +31,7 @@ app.add_middleware(
         "http://tauri.localhost",
     ],
     allow_credentials=False,
-    allow_methods=["GET"],
+    allow_methods=["GET", "POST"],
     allow_headers=["Content-Type"],
 )
 
@@ -43,3 +45,18 @@ async def health() -> HealthResponse:
         status="online",
         timestamp=datetime.now(timezone.utc),
     )
+
+
+@app.get("/ollama/status", response_model=OllamaStatusResponse)
+async def ollama_status() -> OllamaStatusResponse:
+    return await ollama_client.get_status()
+
+
+@app.post("/chat", response_model=ChatResponse)
+async def chat(request: ChatRequest) -> ChatResponse:
+    try:
+        return await ollama_client.chat(request.message)
+    except OllamaTimeoutError as error:
+        raise HTTPException(status_code=504, detail=str(error)) from error
+    except OllamaError as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error

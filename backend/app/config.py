@@ -1,5 +1,9 @@
 import os
+import re
+from collections.abc import Mapping
 from dataclasses import dataclass
+from ipaddress import ip_address
+from urllib.parse import urlsplit
 
 
 SYSTEM_PROMPT = """
@@ -46,18 +50,114 @@ respuesta; menciónalas solamente cuando sean relevantes.
 """.strip()
 
 
+APP_VERSION = "0.1.0"
+
+ALLOWED_ORIGINS = (
+    "http://localhost:1420",
+    "http://127.0.0.1:1420",
+    "tauri://localhost",
+    "http://tauri.localhost",
+)
+
+MODEL_NAME_PATTERN = re.compile(
+    r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$"
+)
+
+
 @dataclass(frozen=True)
 class Settings:
-    ollama_base_url: str = os.getenv(
-        "NARA_OLLAMA_URL",
-        "http://127.0.0.1:11434",
-    )
-    ollama_model: str = os.getenv(
-        "NARA_OLLAMA_MODEL",
-        "llama3.1:latest",
-    )
+    ollama_base_url: str
+    ollama_model: str
     status_timeout_seconds: float = 3.0
     chat_timeout_seconds: float = 120.0
 
 
-settings = Settings()
+def validate_ollama_url(value: str) -> str:
+    candidate = value.strip().rstrip("/")
+
+    try:
+        parsed = urlsplit(candidate)
+        parsed_port = parsed.port
+    except ValueError as error:
+        raise ValueError(
+            "NARA_OLLAMA_URL contiene una URL inválida."
+        ) from error
+
+    if parsed.scheme != "http":
+        raise ValueError(
+            "NARA_OLLAMA_URL debe utilizar HTTP local."
+        )
+
+    if parsed.hostname is None:
+        raise ValueError(
+            "NARA_OLLAMA_URL debe incluir un host."
+        )
+
+    if parsed.username is not None or parsed.password is not None:
+        raise ValueError(
+            "NARA_OLLAMA_URL no puede contener credenciales."
+        )
+
+    if parsed.path not in {"", "/"}:
+        raise ValueError(
+            "NARA_OLLAMA_URL no puede contener una ruta."
+        )
+
+    if parsed.query or parsed.fragment:
+        raise ValueError(
+            "NARA_OLLAMA_URL no puede contener parámetros "
+            "ni fragmentos."
+        )
+
+    hostname = parsed.hostname.lower()
+
+    if hostname != "localhost":
+        try:
+            address = ip_address(hostname)
+        except ValueError as error:
+            raise ValueError(
+                "NARA_OLLAMA_URL debe apuntar al equipo local."
+            ) from error
+
+        if not address.is_loopback:
+            raise ValueError(
+                "NARA_OLLAMA_URL debe apuntar al equipo local."
+            )
+
+    if parsed_port is not None and not 1 <= parsed_port <= 65535:
+        raise ValueError(
+            "NARA_OLLAMA_URL contiene un puerto inválido."
+        )
+
+    return candidate
+
+
+def load_settings(
+    environment: Mapping[str, str] | None = None,
+) -> Settings:
+    source = os.environ if environment is None else environment
+
+    ollama_base_url = validate_ollama_url(
+        source.get(
+            "NARA_OLLAMA_URL",
+            "http://127.0.0.1:11434",
+        )
+    )
+
+    ollama_model = source.get(
+        "NARA_OLLAMA_MODEL",
+        "llama3.1:latest",
+    ).strip()
+
+    if not MODEL_NAME_PATTERN.fullmatch(ollama_model):
+        raise ValueError(
+            "NARA_OLLAMA_MODEL contiene un nombre inválido."
+        )
+
+    return Settings(
+        ollama_base_url=ollama_base_url,
+        ollama_model=ollama_model,
+    )
+
+
+settings = load_settings()

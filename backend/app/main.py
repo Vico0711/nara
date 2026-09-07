@@ -9,6 +9,8 @@ from .tools.contracts import ToolCallProposal, ToolContract
 from .tools.registry import tool_registry
 from .supervisor import ToolSupervisionResult, tool_supervisor
 
+from .config import ALLOWED_ORIGINS, APP_VERSION
+
 from .database import (
     get_database_status,
     initialize_database,
@@ -36,7 +38,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         event_type="core.started",
         outcome="success",
         source="nara-core",
-        details={"version": "0.1.0"},
+        details={"version": APP_VERSION},
     )
 
     try:
@@ -46,25 +48,23 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
             event_type="core.stopped",
             outcome="success",
             source="nara-core",
-            details={"version": "0.1.0"},
+            details={"version": APP_VERSION},
         )
 
 
 app = FastAPI(
     title="NARA Core",
     description="Núcleo local del asistente personal NARA.",
-    version="0.1.0",
+    version=APP_VERSION,
     lifespan=lifespan,
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
 )
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:1420",
-        "http://127.0.0.1:1420",
-        "tauri://localhost",
-        "http://tauri.localhost",
-    ],
+    allow_origins=list(ALLOWED_ORIGINS),
     allow_credentials=False,
     allow_methods=["GET", "POST"],
     allow_headers=["Content-Type"],
@@ -76,7 +76,7 @@ async def health() -> HealthResponse:
     return HealthResponse(
         service="nara-core",
         display_name="NARA",
-        version="0.1.0",
+        version=APP_VERSION,
         status="online",
         timestamp=datetime.now(timezone.utc),
     )

@@ -10,6 +10,13 @@ from typing import Any
 
 SCHEMA_VERSION = 1
 DATABASE_FILENAME = "nara.db"
+PERSISTENT_PERMISSION_POLICIES = frozenset(
+    {
+        "deny",
+        "ask",
+        "allow_always",
+    }
+)
 
 
 def resolve_data_directory() -> Path:
@@ -172,3 +179,73 @@ def get_database_status() -> tuple[int, int]:
     )
 
     return schema_version, audit_event_count
+
+def get_permission_policy(
+    capability: str,
+    action: str,
+) -> str | None:
+    with database_connection() as connection:
+        row = connection.execute(
+            """
+            SELECT policy
+            FROM permission_rules
+            WHERE capability = ? AND action = ?
+            """,
+            (capability, action),
+        ).fetchone()
+
+    return str(row["policy"]) if row is not None else None
+
+
+def set_permission_policy(
+    capability: str,
+    action: str,
+    policy: str,
+) -> None:
+    if policy not in PERSISTENT_PERMISSION_POLICIES:
+        raise ValueError(
+            "Solo deny, ask y allow_always pueden guardarse "
+            "de forma persistente."
+        )
+
+    now = datetime.now(timezone.utc).isoformat()
+
+    with database_connection() as connection:
+        connection.execute(
+            """
+            INSERT INTO permission_rules (
+                capability,
+                action,
+                policy,
+                created_at,
+                updated_at
+            )
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(capability, action) DO UPDATE SET
+                policy = excluded.policy,
+                updated_at = excluded.updated_at
+            """,
+            (
+                capability,
+                action,
+                policy,
+                now,
+                now,
+            ),
+        )
+
+
+def delete_permission_rule(
+    capability: str,
+    action: str,
+) -> bool:
+    with database_connection() as connection:
+        cursor = connection.execute(
+            """
+            DELETE FROM permission_rules
+            WHERE capability = ? AND action = ?
+            """,
+            (capability, action),
+        )
+
+    return cursor.rowcount > 0

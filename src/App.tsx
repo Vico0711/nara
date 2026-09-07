@@ -11,6 +11,8 @@ import {
 } from "lucide-react";
 import "./App.css";
 
+import { useCoreStatus } from "./hooks/useCoreStatus";
+
 type SectionId = "conversation" | "notes" | "activity" | "system";
 
 interface Section {
@@ -77,6 +79,15 @@ function App() {
   const [activeSection, setActiveSection] =
     useState<SectionId>("conversation");
 
+    const coreState = useCoreStatus();
+    const coreConnected = coreState === "online";
+
+    const coreStateLabel = {
+      checking: "Comprobando núcleo",
+      online: "Núcleo conectado",
+      offline: "Núcleo sin conexión",
+    }[coreState];
+
   const currentSection =
     sections.find((section) => section.id === activeSection) ?? sections[0];
 
@@ -115,9 +126,9 @@ function App() {
             <h1>{currentSection.label}</h1>
           </div>
 
-          <div className="core-state">
+          <div className={`core-state ${coreState}`}>
             <span aria-hidden="true" />
-            Núcleo pendiente
+            {coreStateLabel}
           </div>
         </header>
 
@@ -130,8 +141,11 @@ function App() {
                 <p className="assistant-name">NARA</p>
                 <h2>La interfaz está preparada.</h2>
                 <p>
-                  El siguiente paso será construir el núcleo local que permitirá
-                  conversar y ejecutar funciones de forma controlada.
+                  {coreState === "checking"
+                    ? "Comprobando la disponibilidad del núcleo local..."
+                    : coreConnected
+                      ? "El núcleo local está conectado. El siguiente paso será integrar el modelo de conversación."
+                      : "El núcleo local no está respondiendo. Inícialo para habilitar las funciones de NARA."}
                 </p>
 
                 <div className="capability-list">
@@ -147,7 +161,11 @@ function App() {
               >
                 <textarea
                   aria-label="Mensaje para NARA"
-                  placeholder="El chat se habilitará al conectar el núcleo local..."
+                  placeholder={
+                    coreConnected
+                      ? "El chat se habilitará al conectar Ollama..."
+                      : "Inicia el núcleo local para continuar..."
+                  }
                   rows={2}
                   disabled
                 />
@@ -187,8 +205,14 @@ function App() {
             <strong className="ready">Activa</strong>
           </li>
           <li>
-            <span>Núcleo inteligente</span>
-            <strong>Pendiente</strong>
+            <span>Núcleo local</span>
+            <strong className={coreConnected ? "ready" : ""}>
+              {coreState === "checking"
+                ? "Comprobando"
+                : coreConnected
+                  ? "Conectado"
+                  : "Desconectado"}
+            </strong>
           </li>
           <li>
             <span>Ollama</span>

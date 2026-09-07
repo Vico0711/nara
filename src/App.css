@@ -394,6 +394,24 @@ button {
   line-height: 1.5;
 }
 
+.core-state.online {
+  color: #a8efd5;
+}
+
+.core-state.online > span {
+  background: #72e5bd;
+  box-shadow: 0 0 12px rgba(114, 229, 189, 0.55);
+}
+
+.core-state.offline {
+  color: #c99090;
+}
+
+.core-state.offline > span {
+  background: #d66f75;
+  box-shadow: 0 0 12px rgba(214, 111, 117, 0.45);
+}
+
 @keyframes core-breathe {
   0%,
   100% {

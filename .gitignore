@@ -22,3 +22,15 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Python / NARA core
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.env
+
+# Local data
+backend/data/
+*.db
+*.sqlite3

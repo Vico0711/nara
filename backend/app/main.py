@@ -5,8 +5,9 @@ from datetime import datetime, timezone
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
-from .tools.contracts import ToolContract
+from .tools.contracts import ToolCallProposal, ToolContract
 from .tools.registry import tool_registry
+from .supervisor import ToolSupervisionResult, tool_supervisor
 
 from .database import (
     get_database_status,
@@ -111,6 +112,14 @@ async def ollama_status() -> OllamaStatusResponse:
 async def list_tool_contracts() -> list[ToolContract]:
     return tool_registry.list_contracts()
 
+@app.post(
+    "/tools/supervise",
+    response_model=ToolSupervisionResult,
+)
+async def supervise_tool(
+    proposal: ToolCallProposal,
+) -> ToolSupervisionResult:
+    return tool_supervisor.supervise(proposal)
 
 @app.post("/chat", response_model=ChatResponse)
 async def chat(request: ChatRequest) -> ChatResponse:

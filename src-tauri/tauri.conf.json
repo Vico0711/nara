@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "nara",
+  "productName": "NARA",
   "version": "0.1.0",
   "identifier": "com.adriancoello.nara",
   "build": {
@@ -12,9 +12,12 @@
   "app": {
     "windows": [
       {
-        "title": "nara",
-        "width": 800,
-        "height": 600
+        "title": "NARA",
+        "width": 1100,
+        "height": 720,
+        "minWidth": 720,
+        "minHeight": 520,
+        "center": true
       }
     ],
     "security": {

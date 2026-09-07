@@ -43,7 +43,7 @@ tool_registry.register(
         action="inspect_status",
         risk_level=ToolRiskLevel.READ_ONLY,
         confirmation_mode=ConfirmationMode.NEVER,
-        availability=ToolAvailability.CONTRACT_ONLY,
+        availability=ToolAvailability.AVAILABLE,
         timeout_seconds=5,
         input_schema={
             "type": "object",

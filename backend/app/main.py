@@ -7,6 +7,8 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .tools.contracts import ToolCallProposal, ToolContract
 from .tools.registry import tool_registry
+from .tools.builtin import register_builtin_tools
+from .tools.runtime import ToolRunResult, tool_runtime
 from .supervisor import ToolSupervisionResult, tool_supervisor
 
 from .config import ALLOWED_ORIGINS, APP_VERSION
@@ -34,6 +36,7 @@ from .schemas import (
     OllamaStatusResponse,
 )
 
+register_builtin_tools()
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -59,7 +62,6 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
             )
         finally:
             session_token_manager.stop_session()
-    initialize_database()
 
 
 app = FastAPI(
@@ -138,6 +140,16 @@ async def supervise_tool(
     proposal: ToolCallProposal,
 ) -> ToolSupervisionResult:
     return tool_supervisor.supervise(proposal)
+
+@app.post(
+    "/tools/run",
+    response_model=ToolRunResult,
+    dependencies=[Depends(require_session_token)],
+)
+async def run_tool(
+    proposal: ToolCallProposal,
+) -> ToolRunResult:
+    return await tool_runtime.run(proposal)
 
 @app.post(
     "/chat",

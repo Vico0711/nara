@@ -69,10 +69,10 @@ def test_lists_registered_contracts(
 
     assert len(contracts) == 1
     assert contracts[0]["name"] == "system.inspect_status"
-    assert contracts[0]["availability"] == "contract_only"
+    assert contracts[0]["availability"] == "available"
 
 
-def test_supervisor_blocks_contract_only_tool(
+def test_supervisor_prepares_available_read_only_tool(
     client: TestClient,
 ) -> None:
     response = client.post(
@@ -88,8 +88,12 @@ def test_supervisor_blocks_contract_only_tool(
     )
 
     assert response.status_code == 200
-    assert response.json()["status"] == "rejected"
-    assert response.json()["permission_decision"] is None
+
+    result = response.json()
+
+    assert result["tool_name"] == "system.inspect_status"
+    assert result["status"] == "ready"
+    assert result["permission_decision"]["status"] == "allowed"
 
 
 def test_cors_accepts_only_known_origins(

@@ -117,12 +117,17 @@ function App() {
         </header>
 
         <main className="content">
-          {activeSection === "conversation" ? (
-              <ConversationView
-                coreConnected={coreConnected}
-                ollamaReady={ollamaReady}
-              />
-            ) : (
+          <div
+            className="conversation-container"
+            hidden={activeSection !== "conversation"}
+          >
+            <ConversationView
+              coreConnected={coreConnected}
+              ollamaReady={ollamaReady}
+            />
+          </div>
+
+          {activeSection !== "conversation" && (
             <section className="placeholder-view">
               <div className="placeholder-icon">
                 <ActiveIcon size={30} strokeWidth={1.6} />

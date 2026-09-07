@@ -19,6 +19,11 @@ export interface ChatResponse {
     duration_ms: number | null;
 }
 
+export interface ConversationMessagePayload {
+    role: "user" | "assistant";
+    content: string;
+}
+
 const CORE_URL = "http://127.0.0.1:8765";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -111,7 +116,9 @@ export async function fetchOllamaStatus(
     return data;
 }
 
-export async function sendChatMessage(message: string): Promise<ChatResponse> {
+export async function sendChatMessage(
+    messages: ConversationMessagePayload[],
+    ): Promise<ChatResponse> {
     const controller = new AbortController();
     const timeoutId = window.setTimeout(() => controller.abort(), 125_000);
 
@@ -122,7 +129,7 @@ export async function sendChatMessage(message: string): Promise<ChatResponse> {
             Accept: "application/json",
             "Content-Type": "application/json",
         },
-        body: JSON.stringify({ message }),
+        body: JSON.stringify({ messages }),
         signal: controller.signal,
         });
 

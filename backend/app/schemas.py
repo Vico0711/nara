@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class HealthResponse(BaseModel):
@@ -19,18 +19,42 @@ class OllamaStatusResponse(BaseModel):
     model_available: bool
 
 
-class ChatRequest(BaseModel):
-    message: str = Field(min_length=1, max_length=4000)
+class ConversationMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=4000)
 
-    @field_validator("message")
+    @field_validator("content")
     @classmethod
-    def validate_message(cls, value: str) -> str:
-        message = value.strip()
+    def validate_content(cls, value: str) -> str:
+        content = value.strip()
 
-        if not message:
-            raise ValueError("El mensaje no puede estar vacío")
+        if not content:
+            raise ValueError("El contenido no puede estar vacío")
 
-        return message
+        return content
+
+
+class ChatRequest(BaseModel):
+    messages: list[ConversationMessage] = Field(
+        min_length=1,
+        max_length=12,
+    )
+
+    @model_validator(mode="after")
+    def validate_conversation(self) -> "ChatRequest":
+        if self.messages[-1].role != "user":
+            raise ValueError("El último mensaje debe pertenecer al usuario")
+
+        total_characters = sum(
+            len(message.content) for message in self.messages
+        )
+
+        if total_characters > 12_000:
+            raise ValueError(
+                "El contexto completo no puede superar 12000 caracteres"
+            )
+
+        return self
 
 
 class ChatResponse(BaseModel):

@@ -3,7 +3,11 @@ from typing import Any
 import httpx
 
 from .config import SYSTEM_PROMPT, settings
-from .schemas import ChatResponse, OllamaStatusResponse
+from .schemas import (
+    ChatResponse,
+    ConversationMessage,
+    OllamaStatusResponse,
+)
 
 
 class OllamaError(Exception):
@@ -51,7 +55,10 @@ class OllamaClient:
             model_available=model_available,
         )
 
-    async def chat(self, message: str) -> ChatResponse:
+    async def chat(
+            self,
+            messages: list[ConversationMessage],
+        ) -> ChatResponse:
         payload = {
             "model": settings.ollama_model,
             "messages": [
@@ -59,10 +66,13 @@ class OllamaClient:
                     "role": "system",
                     "content": SYSTEM_PROMPT,
                 },
-                {
-                    "role": "user",
-                    "content": message,
-                },
+                *[
+                    {
+                        "role": message.role,
+                        "content": message.content,
+                    }
+                    for message in messages
+                ],
             ],
             "stream": False,
             "keep_alive": "2m",

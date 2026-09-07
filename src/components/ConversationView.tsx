@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { AlertTriangle, LoaderCircle, Send } from "lucide-react";
-import { sendChatMessage } from "../services/naraCore";
+import {
+    sendChatMessage,
+    type ConversationMessagePayload,
+} from "../services/naraCore";
 
 interface ConversationViewProps {
     coreConnected: boolean;
@@ -59,55 +62,70 @@ export function ConversationView({
     }, [messages, isThinking]);
 
     async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-        event.preventDefault();
+    event.preventDefault();
 
-        const message = draft.trim();
+    const message = draft.trim();
 
-        if (!message || !canChat) {
+    if (!message || !canChat) {
         return;
+    }
+
+    const userMessage: ChatMessage = {
+        id: crypto.randomUUID(),
+        role: "user",
+        content: message,
+    };
+
+    const nextMessages = [...messages, userMessage];
+
+    setMessages(nextMessages);
+    setDraft("");
+    setIsThinking(true);
+
+    const contextMessages: ConversationMessagePayload[] = nextMessages
+        .flatMap((item) => {
+        if (item.role === "user" || item.role === "assistant") {
+            return [
+            {
+                role: item.role,
+                content: item.content,
+            },
+            ];
         }
+
+        return [];
+        })
+        .slice(-12);
+
+    try {
+        const response = await sendChatMessage(contextMessages);
 
         setMessages((current) => [
         ...current,
         {
             id: crypto.randomUUID(),
-            role: "user",
-            content: message,
-        },
-        ]);
-
-        setDraft("");
-        setIsThinking(true);
-
-        try {
-        const response = await sendChatMessage(message);
-
-        setMessages((current) => [
-            ...current,
-            {
-            id: crypto.randomUUID(),
             role: "assistant",
             content: response.reply,
             durationMs: response.duration_ms,
-            },
+        },
         ]);
-        } catch (error) {
+    } catch (error) {
         const content =
-            error instanceof Error
+        error instanceof Error
             ? error.message
             : "Ocurrió un error inesperado al hablar con NARA";
 
         setMessages((current) => [
-            ...current,
-            {
+        ...current,
+        {
             id: crypto.randomUUID(),
             role: "error",
             content,
-            },
+        },
         ]);
-        } finally {
+    } finally {
         setIsThinking(false);
-        }
+    }
     }
 
     const placeholder = !coreConnected
@@ -208,7 +226,7 @@ export function ConversationView({
             </form>
 
             <p className="composer-note">
-            Sesión inicial: cada mensaje se procesa de forma independiente.
+            Contexto temporal de hasta 12 mensajes · No se guarda al cerrar NARA
             </p>
         </div>
         </section>

@@ -55,7 +55,7 @@ async def ollama_status() -> OllamaStatusResponse:
 @app.post("/chat", response_model=ChatResponse)
 async def chat(request: ChatRequest) -> ChatResponse:
     try:
-        return await ollama_client.chat(request.message)
+        return await ollama_client.chat(request.messages)
     except OllamaTimeoutError as error:
         raise HTTPException(status_code=504, detail=str(error)) from error
     except OllamaError as error:

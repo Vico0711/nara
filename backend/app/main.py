@@ -5,6 +5,9 @@ from datetime import datetime, timezone
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
+from .tools.contracts import ToolContract
+from .tools.registry import tool_registry
+
 from .database import (
     get_database_status,
     initialize_database,
@@ -100,6 +103,13 @@ async def database_status() -> DatabaseStatusResponse:
 )
 async def ollama_status() -> OllamaStatusResponse:
     return await ollama_client.get_status()
+
+@app.get(
+    "/tools/contracts",
+    response_model=list[ToolContract],
+)
+async def list_tool_contracts() -> list[ToolContract]:
+    return tool_registry.list_contracts()
 
 
 @app.post("/chat", response_model=ChatResponse)

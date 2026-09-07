@@ -2,7 +2,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
 from .tools.contracts import ToolCallProposal, ToolContract
@@ -10,6 +10,11 @@ from .tools.registry import tool_registry
 from .supervisor import ToolSupervisionResult, tool_supervisor
 
 from .config import ALLOWED_ORIGINS, APP_VERSION
+
+from .auth import (
+    require_session_token,
+    session_token_manager,
+)
 
 from .database import (
     get_database_status,
@@ -33,23 +38,28 @@ from .schemas import (
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     initialize_database()
-
-    record_audit_event(
-        event_type="core.started",
-        outcome="success",
-        source="nara-core",
-        details={"version": APP_VERSION},
-    )
+    session_token_manager.start_session()
 
     try:
-        yield
-    finally:
         record_audit_event(
-            event_type="core.stopped",
+            event_type="core.started",
             outcome="success",
             source="nara-core",
             details={"version": APP_VERSION},
         )
+
+        yield
+    finally:
+        try:
+            record_audit_event(
+                event_type="core.stopped",
+                outcome="success",
+                source="nara-core",
+                details={"version": APP_VERSION},
+            )
+        finally:
+            session_token_manager.stop_session()
+    initialize_database()
 
 
 app = FastAPI(
@@ -67,7 +77,11 @@ app.add_middleware(
     allow_origins=list(ALLOWED_ORIGINS),
     allow_credentials=False,
     allow_methods=["GET", "POST"],
-    allow_headers=["Content-Type"],
+    allow_headers=[
+        "Accept",
+        "Content-Type",
+        "X-NARA-Session",
+    ],
 )
 
 
@@ -85,6 +99,7 @@ async def health() -> HealthResponse:
 @app.get(
     "/database/status",
     response_model=DatabaseStatusResponse,
+    dependencies=[Depends(require_session_token)],
 )
 async def database_status() -> DatabaseStatusResponse:
     schema_version, audit_event_count = get_database_status()
@@ -101,6 +116,7 @@ async def database_status() -> DatabaseStatusResponse:
 @app.get(
     "/ollama/status",
     response_model=OllamaStatusResponse,
+    dependencies=[Depends(require_session_token)],
 )
 async def ollama_status() -> OllamaStatusResponse:
     return await ollama_client.get_status()
@@ -108,6 +124,7 @@ async def ollama_status() -> OllamaStatusResponse:
 @app.get(
     "/tools/contracts",
     response_model=list[ToolContract],
+    dependencies=[Depends(require_session_token)],
 )
 async def list_tool_contracts() -> list[ToolContract]:
     return tool_registry.list_contracts()
@@ -115,13 +132,18 @@ async def list_tool_contracts() -> list[ToolContract]:
 @app.post(
     "/tools/supervise",
     response_model=ToolSupervisionResult,
+    dependencies=[Depends(require_session_token)],
 )
 async def supervise_tool(
     proposal: ToolCallProposal,
 ) -> ToolSupervisionResult:
     return tool_supervisor.supervise(proposal)
 
-@app.post("/chat", response_model=ChatResponse)
+@app.post(
+    "/chat",
+    response_model=ChatResponse,
+    dependencies=[Depends(require_session_token)],
+)
 async def chat(request: ChatRequest) -> ChatResponse:
     try:
         return await ollama_client.chat(request.messages)

@@ -25,11 +25,26 @@ def client(
     )
 
     with TestClient(app) as test_client:
+        session_token = (
+            tmp_path / "session.token"
+        ).read_text(encoding="utf-8")
+
+        test_client.headers.update(
+            {
+                "X-NARA-Session": session_token,
+            }
+        )
+
         yield test_client
 
 
 def test_health_endpoint(client: TestClient) -> None:
-    response = client.get("/health")
+    response = client.get(
+        "/health",
+        headers={
+            "X-NARA-Session": "invalid",
+        },
+    )
 
     assert response.status_code == 200
     assert response.json()["status"] == "online"
@@ -108,4 +123,19 @@ def test_cors_accepts_only_known_origins(
     assert (
         "access-control-allow-origin"
         not in denied_response.headers
+    )
+
+def test_rejects_invalid_session_token(
+    client: TestClient,
+) -> None:
+    response = client.get(
+        "/database/status",
+        headers={
+            "X-NARA-Session": "invalid",
+        },
+    )
+
+    assert response.status_code == 401
+    assert response.json()["detail"] == (
+        "La credencial de sesión no es válida."
     )

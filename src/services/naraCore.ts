@@ -1,3 +1,5 @@
+import { invoke } from "@tauri-apps/api/core";
+
 export interface CoreHealth {
     service: string;
     display_name: string;
@@ -25,6 +27,75 @@ export interface ConversationMessagePayload {
 }
 
 const CORE_URL = "http://127.0.0.1:8765";
+
+let cachedSessionToken: string | null = null;
+let pendingSessionToken: Promise<string> | null = null;
+
+async function getSessionToken(
+    forceRefresh = false,
+): Promise<string> {
+    if (forceRefresh) {
+        cachedSessionToken = null;
+    }
+
+    if (cachedSessionToken !== null) {
+        return cachedSessionToken;
+    }
+
+    if (pendingSessionToken !== null) {
+        return pendingSessionToken;
+    }
+
+    pendingSessionToken = invoke<string>(
+        "read_session_token",
+    )
+        .then((token) => {
+            const isValid = /^[A-Za-z0-9_-]{32,256}$/.test(
+                token,
+            );
+
+            if (!isValid) {
+                throw new Error(
+                    "La credencial local tiene un formato inválido",
+                );
+            }
+
+            cachedSessionToken = token;
+            return token;
+        })
+        .finally(() => {
+            pendingSessionToken = null;
+        });
+
+    return pendingSessionToken;
+}
+
+async function authenticatedFetch(
+    input: string,
+    init: RequestInit,
+): Promise<Response> {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+        const token = await getSessionToken(attempt === 1);
+        const headers = new Headers(init.headers);
+
+        headers.set("X-NARA-Session", token);
+
+        const response = await fetch(input, {
+            ...init,
+            headers,
+        });
+
+        if (response.status !== 401 || attempt === 1) {
+            return response;
+        }
+
+        cachedSessionToken = null;
+    }
+
+    throw new Error(
+        "No fue posible autenticar la sesión de NARA",
+    );
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null;
@@ -96,12 +167,15 @@ export async function fetchCoreHealth(
 export async function fetchOllamaStatus(
     signal?: AbortSignal,
     ): Promise<OllamaStatus> {
-    const response = await fetch(`${CORE_URL}/ollama/status`, {
-        method: "GET",
-        headers: { Accept: "application/json" },
-        cache: "no-store",
-        signal,
-    });
+    const response = await authenticatedFetch(
+        `${CORE_URL}/ollama/status`,
+        {
+            method: "GET",
+            headers: { Accept: "application/json" },
+            cache: "no-store",
+            signal,
+        },
+    );
 
     if (!response.ok) {
         throw new Error(await readError(response));
@@ -123,15 +197,18 @@ export async function sendChatMessage(
     const timeoutId = window.setTimeout(() => controller.abort(), 125_000);
 
     try {
-        const response = await fetch(`${CORE_URL}/chat`, {
-        method: "POST",
-        headers: {
-            Accept: "application/json",
-            "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ messages }),
-        signal: controller.signal,
-        });
+        const response = await authenticatedFetch(
+            `${CORE_URL}/chat`,
+            {
+                method: "POST",
+                headers: {
+                    Accept: "application/json",
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({ messages }),
+                signal: controller.signal,
+            },
+        );
 
         if (!response.ok) {
         throw new Error(await readError(response));

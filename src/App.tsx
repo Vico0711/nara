@@ -11,8 +11,10 @@ import {
 import "./App.css";
 
 import { useCoreStatus } from "./hooks/useCoreStatus";
-import { ConversationView } from "./components/ConversationView";
 import { useOllamaStatus } from "./hooks/useOllamaStatus";
+import { ConversationView } from "./components/ConversationView";
+import { SystemView } from "./components/SystemView";
+
 
 type SectionId = "conversation" | "notes" | "activity" | "system";
 
@@ -106,7 +108,7 @@ function App() {
       <section className="workspace">
         <header className="topbar">
           <div>
-            <p className="section-path">NARA / FASE 0</p>
+            <p className="section-path">NARA / FASE 1</p>
             <h1>{currentSection.label}</h1>
           </div>
 
@@ -127,17 +129,25 @@ function App() {
             />
           </div>
 
-          {activeSection !== "conversation" && (
-            <section className="placeholder-view">
-              <div className="placeholder-icon">
-                <ActiveIcon size={30} strokeWidth={1.6} />
-              </div>
-              <p className="assistant-name">MÓDULO PREPARADO</p>
-              <h2>{currentSection.label}</h2>
-              <p>{currentSection.description}</p>
-              <span>Su funcionalidad se habilitará progresivamente.</span>
-            </section>
+          {activeSection === "system" && (
+            <SystemView coreConnected={coreConnected} />
           )}
+
+          {activeSection !== "conversation" &&
+            activeSection !== "system" && (
+              <section className="placeholder-view">
+                <div className="placeholder-icon">
+                  <ActiveIcon size={30} strokeWidth={1.6} />
+                </div>
+
+                <p className="assistant-name">MÓDULO PREPARADO</p>
+                <h2>{currentSection.label}</h2>
+                <p>{currentSection.description}</p>
+                <span>
+                  Su funcionalidad se habilitará progresivamente.
+                </span>
+              </section>
+            )}
         </main>
       </section>
 
@@ -182,7 +192,7 @@ function App() {
           <ShieldCheck size={20} />
           <div>
             <strong>Permisos controlados</strong>
-            <p>NARA aún no puede realizar acciones sobre el equipo.</p>
+            <p>NARA solo ejecuta operaciones autorizadas y verificadas.</p>
           </div>
         </div>
       </aside>

@@ -21,6 +21,36 @@ export interface ChatResponse {
     duration_ms: number | null;
 }
 
+export type ToolRunStatus =
+    | "success"
+    | "failure"
+    | "cancelled"
+    | "confirmation_required"
+    | "rejected";
+
+export interface SystemStatusData {
+    core_online: boolean;
+    ollama_online: boolean;
+    database_online: boolean;
+}
+
+export interface ToolVerification {
+    passed: boolean;
+    summary: string;
+    evidence: Record<string, unknown>;
+}
+
+export interface SystemStatusRunResult {
+    request_id: string;
+    tool_name: "system.inspect_status";
+    status: ToolRunStatus;
+    summary: string;
+    data: SystemStatusData | null;
+    verification: ToolVerification | null;
+    started_at: string;
+    completed_at: string;
+}
+
 export interface ConversationMessagePayload {
     role: "user" | "assistant";
     content: string;
@@ -131,6 +161,60 @@ function isChatResponse(value: unknown): value is ChatResponse {
     );
 }
 
+function isToolRunStatus(value: unknown): value is ToolRunStatus {
+    return (
+        value === "success" ||
+        value === "failure" ||
+        value === "cancelled" ||
+        value === "confirmation_required" ||
+        value === "rejected"
+    );
+}
+
+function isSystemStatusData(
+    value: unknown,
+): value is SystemStatusData {
+    return (
+        isRecord(value) &&
+        typeof value.core_online === "boolean" &&
+        typeof value.ollama_online === "boolean" &&
+        typeof value.database_online === "boolean"
+    );
+}
+
+function isToolVerification(
+    value: unknown,
+): value is ToolVerification {
+    return (
+        isRecord(value) &&
+        typeof value.passed === "boolean" &&
+        typeof value.summary === "string" &&
+        isRecord(value.evidence)
+    );
+}
+
+function isSystemStatusRunResult(
+    value: unknown,
+): value is SystemStatusRunResult {
+    return (
+        isRecord(value) &&
+        typeof value.request_id === "string" &&
+        value.tool_name === "system.inspect_status" &&
+        isToolRunStatus(value.status) &&
+        typeof value.summary === "string" &&
+        (
+            value.data === null ||
+            isSystemStatusData(value.data)
+        ) &&
+        (
+            value.verification === null ||
+            isToolVerification(value.verification)
+        ) &&
+        typeof value.started_at === "string" &&
+        typeof value.completed_at === "string"
+    );
+}
+
 async function readError(response: Response): Promise<string> {
     const data: unknown = await response.json().catch(() => null);
 
@@ -188,6 +272,62 @@ export async function fetchOllamaStatus(
     }
 
     return data;
+}
+
+export async function runSystemStatus():
+Promise<SystemStatusRunResult> {
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(
+        () => controller.abort(),
+        15_000,
+    );
+
+    try {
+        const response = await authenticatedFetch(
+            `${CORE_URL}/tools/run`,
+            {
+                method: "POST",
+                headers: {
+                    Accept: "application/json",
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({
+                    tool_name: "system.inspect_status",
+                    arguments: {},
+                    requested_by: "user",
+                    created_at: new Date().toISOString(),
+                }),
+                signal: controller.signal,
+            },
+        );
+
+        if (!response.ok) {
+            throw new Error(await readError(response));
+        }
+
+        const data: unknown = await response.json();
+
+        if (!isSystemStatusRunResult(data)) {
+            throw new Error(
+                "El diagnóstico devolvió un resultado no válido",
+            );
+        }
+
+        return data;
+    } catch (error) {
+        if (
+            error instanceof DOMException &&
+            error.name === "AbortError"
+        ) {
+            throw new Error(
+                "El diagnóstico tardó demasiado en responder",
+            );
+        }
+
+        throw error;
+    } finally {
+        window.clearTimeout(timeoutId);
+    }
 }
 
 export async function sendChatMessage(

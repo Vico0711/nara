@@ -807,6 +807,38 @@ button {
   font-size: 10px;
 }
 
+.message-tool-activity {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid #292331;
+  color: #91899c;
+  font-size: 10px;
+}
+
+.message-tool-activity svg {
+  flex: 0 0 auto;
+}
+
+.message-tool-activity strong {
+  margin-left: auto;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.message-tool-activity.verified {
+  color: #78d8b5;
+}
+
+.message-tool-activity.unverified {
+  color: #d38e92;
+}
+
 @keyframes loading-spin {
   to {
     transform: rotate(360deg);

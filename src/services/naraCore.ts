@@ -19,6 +19,7 @@ export interface ChatResponse {
     reply: string;
     model: string;
     duration_ms: number | null;
+    tool_activity: ChatToolActivity | null;
 }
 
 export type ToolRunStatus =
@@ -27,6 +28,13 @@ export type ToolRunStatus =
     | "cancelled"
     | "confirmation_required"
     | "rejected";
+
+export interface ChatToolActivity {
+    tool_name: string;
+    status: ToolRunStatus;
+    verified: boolean;
+    summary: string;
+}
 
 export interface SystemStatusData {
     core_online: boolean;
@@ -157,7 +165,14 @@ function isChatResponse(value: unknown): value is ChatResponse {
         isRecord(value) &&
         typeof value.reply === "string" &&
         typeof value.model === "string" &&
-        (typeof value.duration_ms === "number" || value.duration_ms === null)
+        (
+            typeof value.duration_ms === "number" ||
+            value.duration_ms === null
+        ) &&
+        (
+            value.tool_activity === null ||
+            isChatToolActivity(value.tool_activity)
+        )
     );
 }
 
@@ -168,6 +183,18 @@ function isToolRunStatus(value: unknown): value is ToolRunStatus {
         value === "cancelled" ||
         value === "confirmation_required" ||
         value === "rejected"
+    );
+}
+
+function isChatToolActivity(
+    value: unknown,
+): value is ChatToolActivity {
+    return (
+        isRecord(value) &&
+        typeof value.tool_name === "string" &&
+        isToolRunStatus(value.status) &&
+        typeof value.verified === "boolean" &&
+        typeof value.summary === "string"
     );
 }
 
@@ -334,7 +361,10 @@ export async function sendChatMessage(
     messages: ConversationMessagePayload[],
     ): Promise<ChatResponse> {
     const controller = new AbortController();
-    const timeoutId = window.setTimeout(() => controller.abort(), 125_000);
+    const timeoutId = window.setTimeout(
+        () => controller.abort(),
+        250_000,
+    );
 
     try {
         const response = await authenticatedFetch(

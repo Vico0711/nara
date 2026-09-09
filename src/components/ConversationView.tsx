@@ -1,7 +1,14 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { AlertTriangle, LoaderCircle, Send } from "lucide-react";
+import {
+    AlertTriangle,
+    LoaderCircle,
+    Send,
+    ShieldCheck,
+} from "lucide-react";
+
 import {
     sendChatMessage,
+    type ChatToolActivity,
     type ConversationMessagePayload,
 } from "../services/naraCore";
 
@@ -15,6 +22,7 @@ interface ChatMessage {
     role: "user" | "assistant" | "error";
     content: string;
     durationMs?: number | null;
+    toolActivity?: ChatToolActivity | null;
 }
 
 function NaraPresence() {
@@ -107,6 +115,7 @@ export function ConversationView({
             role: "assistant",
             content: response.reply,
             durationMs: response.duration_ms,
+            toolActivity: response.tool_activity,
         },
         ]);
     } catch (error) {
@@ -171,6 +180,37 @@ export function ConversationView({
                 </div>
 
                 <p>{message.content}</p>
+
+                {message.role === "assistant" &&
+                    message.toolActivity != null && (
+                    <div
+                        className={`message-tool-activity ${
+                            message.toolActivity.verified
+                                ? "verified"
+                                : "unverified"
+                        }`}
+                        title={message.toolActivity.summary}
+                    >
+                        {message.toolActivity.verified ? (
+                            <ShieldCheck size={15} aria-hidden="true" />
+                        ) : (
+                            <AlertTriangle size={15} aria-hidden="true" />
+                        )}
+
+                        <span>
+                            {message.toolActivity.tool_name ===
+                            "system.inspect_status"
+                                ? "Estado del sistema"
+                                : "Herramienta supervisada"}
+                        </span>
+
+                        <strong>
+                            {message.toolActivity.verified
+                                ? "Verificado"
+                                : "No verificado"}
+                        </strong>
+                    </div>
+                )}
 
                 {message.role === "assistant" &&
                     typeof message.durationMs === "number" && (

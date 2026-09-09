@@ -1,0 +1,64 @@
+from app.schemas import ConversationMessage
+from app.tool_intent_router import (
+    SYSTEM_STATUS_TOOL_NAME,
+    select_tool_names,
+)
+
+
+def build_messages(
+    content: str,
+) -> list[ConversationMessage]:
+    return [
+        ConversationMessage(
+            role="user",
+            content=content,
+        )
+    ]
+
+
+def test_ignores_normal_programming_question() -> None:
+    selected = select_tool_names(
+        build_messages(
+            "Explícame brevemente qué es una variable."
+        )
+    )
+
+    assert selected == ()
+
+
+def test_selects_system_status_for_component_request() -> None:
+    selected = select_tool_names(
+        build_messages(
+            "Consulta el estado actual de tus componentes."
+        )
+    )
+
+    assert selected == (SYSTEM_STATUS_TOOL_NAME,)
+
+
+def test_selects_system_status_for_ollama_request() -> None:
+    selected = select_tool_names(
+        build_messages(
+            "Comprueba si Ollama está conectado."
+        )
+    )
+
+    assert selected == (SYSTEM_STATUS_TOOL_NAME,)
+
+
+def test_ignores_general_database_explanation() -> None:
+    selected = select_tool_names(
+        build_messages(
+            "Explícame cómo funciona una base de datos."
+        )
+    )
+
+    assert selected == ()
+
+
+def test_ignores_conversational_wellbeing_question() -> None:
+    selected = select_tool_names(
+        build_messages("¿Cómo estás, NARA?")
+    )
+
+    assert selected == ()

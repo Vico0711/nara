@@ -56,11 +56,22 @@ class ChatRequest(BaseModel):
 
         return self
 
-
+class ChatToolActivity(BaseModel):
+    tool_name: str
+    status: Literal[
+        "success",
+        "failure",
+        "cancelled",
+        "confirmation_required",
+        "rejected",
+    ]
+    verified: bool
+    summary: str
 class ChatResponse(BaseModel):
     reply: str
     model: str
     duration_ms: int | None = None
+    tool_activity: ChatToolActivity | None = None
 class DatabaseStatusResponse(BaseModel):
     service: Literal["sqlite"]
     online: bool

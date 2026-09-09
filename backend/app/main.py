@@ -10,6 +10,7 @@ from .tools.registry import tool_registry
 from .tools.builtin import register_builtin_tools
 from .tools.runtime import ToolRunResult, tool_runtime
 from .supervisor import ToolSupervisionResult, tool_supervisor
+from .conversation_orchestrator import conversation_orchestrator
 
 from .config import ALLOWED_ORIGINS, APP_VERSION
 
@@ -158,7 +159,7 @@ async def run_tool(
 )
 async def chat(request: ChatRequest) -> ChatResponse:
     try:
-        return await ollama_client.chat(request.messages)
+        return await conversation_orchestrator.chat(request.messages)
     except OllamaTimeoutError as error:
         raise HTTPException(status_code=504, detail=str(error)) from error
     except OllamaError as error:

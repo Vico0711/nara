@@ -6,6 +6,7 @@ from .schemas import ConversationMessage
 
 SYSTEM_STATUS_TOOL_NAME = "system.inspect_status"
 SYSTEM_RESOURCES_TOOL_NAME = "system.inspect_resources"
+SYSTEM_GPU_TOOL_NAME = "system.inspect_gpu"
 
 SYSTEM_TARGET_MARKERS = (
     "tu estado",
@@ -47,6 +48,8 @@ REQUEST_MARKERS = (
     "ejecuta",
     "dime",
     "muestra",
+    "indica",
+    "identifica",
     "como esta",
     "como estan",
 )
@@ -78,6 +81,48 @@ RESOURCE_MEASUREMENT_MARKERS = (
     "cuanta",
 )
 
+GPU_TARGET_MARKERS = (
+    "gpu",
+    "tarjeta grafica",
+    "tarjetas graficas",
+    "procesador grafico",
+    "procesadores graficos",
+    "adaptador grafico",
+    "adaptadores graficos",
+    "rtx",
+    "geforce",
+    "nvidia",
+    "radeon",
+    "amd graphics",
+)
+
+GPU_MEASUREMENT_MARKERS = (
+    "uso",
+    "utilizacion",
+    "consumo",
+    "temperatura",
+    "vram",
+    "memoria de video",
+    "memoria grafica",
+    "driver",
+    "controlador",
+    "modelo",
+    "adaptador",
+    "instalada",
+    "instaladas",
+    "estado",
+    "rendimiento",
+)
+
+GPU_INVENTORY_REQUESTS = (
+    "que gpu tengo",
+    "cual es mi gpu",
+    "cuales son mis gpu",
+    "que tarjeta grafica tengo",
+    "que tarjetas graficas tengo",
+    "que grafica tengo",
+)
+
 
 def _normalize_text(value: str) -> str:
     decomposed = unicodedata.normalize(
@@ -99,6 +144,31 @@ def _contains_any(
     markers: tuple[str, ...],
 ) -> bool:
     return any(marker in text for marker in markers)
+
+
+def requests_system_gpu(message: str) -> bool:
+    normalized = _normalize_text(message)
+
+    if _contains_any(
+        normalized,
+        GPU_INVENTORY_REQUESTS,
+    ):
+        return True
+
+    has_target = _contains_any(
+        normalized,
+        GPU_TARGET_MARKERS,
+    )
+    has_measurement = _contains_any(
+        normalized,
+        GPU_MEASUREMENT_MARKERS,
+    )
+    has_request = _contains_any(
+        normalized,
+        REQUEST_MARKERS,
+    )
+
+    return has_target and has_measurement and has_request
 
 
 def requests_system_resources(message: str) -> bool:
@@ -150,6 +220,9 @@ def select_tool_names(
 
     if latest_message.role != "user":
         return ()
+
+    if requests_system_gpu(latest_message.content):
+        return (SYSTEM_GPU_TOOL_NAME,)
 
     if requests_system_resources(latest_message.content):
         return (SYSTEM_RESOURCES_TOOL_NAME,)

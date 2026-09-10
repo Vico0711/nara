@@ -1,5 +1,6 @@
 from app.schemas import ConversationMessage
 from app.tool_intent_router import (
+    SYSTEM_GPU_TOOL_NAME,
     SYSTEM_RESOURCES_TOOL_NAME,
     SYSTEM_STATUS_TOOL_NAME,
     select_tool_names,
@@ -64,6 +65,7 @@ def test_ignores_conversational_wellbeing_question() -> None:
 
     assert selected == ()
 
+
 def test_selects_system_resources_for_usage_request() -> None:
     selected = select_tool_names(
         build_messages(
@@ -88,6 +90,66 @@ def test_ignores_general_ram_explanation() -> None:
     selected = select_tool_names(
         build_messages(
             "Explícame cómo funciona la memoria RAM."
+        )
+    )
+
+    assert selected == ()
+
+
+def test_selects_system_gpu_for_usage_request() -> None:
+    selected = select_tool_names(
+        build_messages(
+            "NARA, revisa el uso actual de mi GPU."
+        )
+    )
+
+    assert selected == (SYSTEM_GPU_TOOL_NAME,)
+
+
+def test_selects_system_gpu_for_temperature_request() -> None:
+    selected = select_tool_names(
+        build_messages(
+            "Consulta la temperatura actual de la NVIDIA."
+        )
+    )
+
+    assert selected == (SYSTEM_GPU_TOOL_NAME,)
+
+
+def test_selects_system_gpu_for_inventory_request() -> None:
+    selected = select_tool_names(
+        build_messages(
+            "NARA, dime qué GPU tengo."
+        )
+    )
+
+    assert selected == (SYSTEM_GPU_TOOL_NAME,)
+
+
+def test_selects_system_gpu_for_driver_request() -> None:
+    selected = select_tool_names(
+        build_messages(
+            "Comprueba el controlador de mi tarjeta gráfica."
+        )
+    )
+
+    assert selected == (SYSTEM_GPU_TOOL_NAME,)
+
+
+def test_ignores_general_gpu_explanation() -> None:
+    selected = select_tool_names(
+        build_messages(
+            "Explícame qué es una GPU."
+        )
+    )
+
+    assert selected == ()
+
+
+def test_ignores_general_gpu_temperature_question() -> None:
+    selected = select_tool_names(
+        build_messages(
+            "¿Qué temperatura es normal para una GPU?"
         )
     )
 

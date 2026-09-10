@@ -187,3 +187,207 @@ tool_registry.register(
         },
     )
 )
+tool_registry.register(
+    ToolContract(
+        name="system.inspect_gpu",
+        display_name="Consultar procesadores gráficos",
+        description=(
+            "Consulta los adaptadores gráficos instalados y, "
+            "cuando está disponible, las métricas dinámicas "
+            "de NVIDIA sin modificar el equipo."
+        ),
+        version="0.1.0",
+        capability="system",
+        action="inspect_gpu",
+        risk_level=ToolRiskLevel.READ_ONLY,
+        confirmation_mode=ConfirmationMode.NEVER,
+        availability=ToolAvailability.AVAILABLE,
+        timeout_seconds=12,
+        input_schema={
+            "type": "object",
+            "properties": {},
+            "additionalProperties": False,
+        },
+        output_schema={
+            "type": "object",
+            "properties": {
+                "captured_at": {
+                    "type": "string",
+                    "minLength": 1,
+                },
+                "adapters": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "name": {
+                                "type": "string",
+                                "minLength": 1,
+                            },
+                            "vendor": {
+                                "enum": [
+                                    "nvidia",
+                                    "amd",
+                                    "intel",
+                                    "unknown",
+                                ]
+                            },
+                            "windows_reported_memory_bytes": {
+                                "anyOf": [
+                                    {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                    },
+                                    {"type": "null"},
+                                ]
+                            },
+                            "driver_version": {
+                                "anyOf": [
+                                    {
+                                        "type": "string",
+                                        "minLength": 1,
+                                    },
+                                    {"type": "null"},
+                                ]
+                            },
+                            "video_processor": {
+                                "anyOf": [
+                                    {
+                                        "type": "string",
+                                        "minLength": 1,
+                                    },
+                                    {"type": "null"},
+                                ]
+                            },
+                        },
+                        "required": [
+                            "name",
+                            "vendor",
+                            "windows_reported_memory_bytes",
+                            "driver_version",
+                            "video_processor",
+                        ],
+                        "additionalProperties": False,
+                    },
+                },
+                "nvidia_smi": {
+                    "type": "object",
+                    "properties": {
+                        "status": {
+                            "enum": [
+                                "success",
+                                "unavailable",
+                                "query_failed",
+                            ]
+                        },
+                        "gpus": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "index": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                    },
+                                    "name": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                    },
+                                    "driver_version": {
+                                        "anyOf": [
+                                            {
+                                                "type": "string",
+                                                "minLength": 1,
+                                            },
+                                            {"type": "null"},
+                                        ]
+                                    },
+                                    "memory_total_mib": {
+                                        "anyOf": [
+                                            {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                            },
+                                            {"type": "null"},
+                                        ]
+                                    },
+                                    "memory_used_mib": {
+                                        "anyOf": [
+                                            {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                            },
+                                            {"type": "null"},
+                                        ]
+                                    },
+                                    "memory_free_mib": {
+                                        "anyOf": [
+                                            {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                            },
+                                            {"type": "null"},
+                                        ]
+                                    },
+                                    "utilization_percent": {
+                                        "anyOf": [
+                                            {
+                                                "type": "number",
+                                                "minimum": 0,
+                                                "maximum": 100,
+                                            },
+                                            {"type": "null"},
+                                        ]
+                                    },
+                                    "temperature_c": {
+                                        "anyOf": [
+                                            {
+                                                "type": "number",
+                                                "minimum": -100,
+                                                "maximum": 250,
+                                            },
+                                            {"type": "null"},
+                                        ]
+                                    },
+                                    "power_draw_w": {
+                                        "anyOf": [
+                                            {
+                                                "type": "number",
+                                                "minimum": 0,
+                                            },
+                                            {"type": "null"},
+                                        ]
+                                    },
+                                },
+                                "required": [
+                                    "index",
+                                    "name",
+                                    "driver_version",
+                                    "memory_total_mib",
+                                    "memory_used_mib",
+                                    "memory_free_mib",
+                                    "utilization_percent",
+                                    "temperature_c",
+                                    "power_draw_w",
+                                ],
+                                "additionalProperties": False,
+                            },
+                        },
+                    },
+                    "required": [
+                        "status",
+                        "gpus",
+                    ],
+                    "additionalProperties": False,
+                },
+            },
+            "required": [
+                "captured_at",
+                "adapters",
+                "nvidia_smi",
+            ],
+            "additionalProperties": False,
+        },
+    )
+)

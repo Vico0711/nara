@@ -8,6 +8,13 @@ from app import database
 from app.main import app
 
 
+AVAILABLE_READ_ONLY_TOOLS = (
+    "system.inspect_status",
+    "system.inspect_resources",
+    "system.inspect_gpu",
+)
+
+
 @pytest.fixture
 def client(
     tmp_path,
@@ -67,34 +74,35 @@ def test_lists_registered_contracts(
 
     contracts = response.json()
 
-    assert len(contracts) == 2
-
     contracts_by_name = {
         contract["name"]: contract
         for contract in contracts
     }
 
-    assert (
-        contracts_by_name[
-            "system.inspect_status"
-        ]["availability"]
-        == "available"
-    )
-    assert (
-        contracts_by_name[
-            "system.inspect_resources"
-        ]["availability"]
-        == "available"
+    assert set(contracts_by_name) == set(
+        AVAILABLE_READ_ONLY_TOOLS
     )
 
+    for tool_name in AVAILABLE_READ_ONLY_TOOLS:
+        contract = contracts_by_name[tool_name]
 
+        assert contract["availability"] == "available"
+        assert contract["risk_level"] == "read_only"
+        assert contract["confirmation_mode"] == "never"
+
+
+@pytest.mark.parametrize(
+    "tool_name",
+    AVAILABLE_READ_ONLY_TOOLS,
+)
 def test_supervisor_prepares_available_read_only_tool(
     client: TestClient,
+    tool_name: str,
 ) -> None:
     response = client.post(
         "/tools/supervise",
         json={
-            "tool_name": "system.inspect_status",
+            "tool_name": tool_name,
             "arguments": {},
             "requested_by": "user",
             "created_at": datetime.now(
@@ -107,9 +115,12 @@ def test_supervisor_prepares_available_read_only_tool(
 
     result = response.json()
 
-    assert result["tool_name"] == "system.inspect_status"
+    assert result["tool_name"] == tool_name
     assert result["status"] == "ready"
-    assert result["permission_decision"]["status"] == "allowed"
+    assert (
+        result["permission_decision"]["status"]
+        == "allowed"
+    )
 
 
 def test_cors_accepts_only_known_origins(
@@ -127,7 +138,9 @@ def test_cors_accepts_only_known_origins(
 
     assert allowed_response.status_code == 200
     assert (
-        allowed_response.headers["access-control-allow-origin"]
+        allowed_response.headers[
+            "access-control-allow-origin"
+        ]
         == allowed_origin
     )
 

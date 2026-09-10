@@ -5,6 +5,7 @@ from .schemas import ConversationMessage
 
 
 SYSTEM_STATUS_TOOL_NAME = "system.inspect_status"
+SYSTEM_RESOURCES_TOOL_NAME = "system.inspect_resources"
 
 SYSTEM_TARGET_MARKERS = (
     "tu estado",
@@ -50,6 +51,33 @@ REQUEST_MARKERS = (
     "como estan",
 )
 
+RESOURCE_TARGET_MARKERS = (
+    "cpu",
+    "procesador",
+    "ram",
+    "memoria ram",
+    "almacenamiento",
+    "espacio en disco",
+    "disco principal",
+    "recursos del sistema",
+    "recursos de tu sistema",
+    "recursos de nara",
+    "uso del equipo",
+)
+
+RESOURCE_MEASUREMENT_MARKERS = (
+    "uso",
+    "consumo",
+    "porcentaje",
+    "disponible",
+    "capacidad",
+    "espacio",
+    "recursos",
+    "rendimiento",
+    "cuanto",
+    "cuanta",
+)
+
 
 def _normalize_text(value: str) -> str:
     decomposed = unicodedata.normalize(
@@ -71,6 +99,26 @@ def _contains_any(
     markers: tuple[str, ...],
 ) -> bool:
     return any(marker in text for marker in markers)
+
+
+def requests_system_resources(message: str) -> bool:
+    normalized = _normalize_text(message)
+
+    has_target = _contains_any(
+        normalized,
+        RESOURCE_TARGET_MARKERS,
+    )
+    has_measurement = _contains_any(
+        normalized,
+        RESOURCE_MEASUREMENT_MARKERS,
+    )
+    has_request = (
+        _contains_any(normalized, REQUEST_MARKERS)
+        or "cuanto" in normalized
+        or "cuanta" in normalized
+    )
+
+    return has_target and has_measurement and has_request
 
 
 def requests_system_status(message: str) -> bool:
@@ -100,10 +148,13 @@ def select_tool_names(
 
     latest_message = messages[-1]
 
-    if (
-        latest_message.role == "user"
-        and requests_system_status(latest_message.content)
-    ):
+    if latest_message.role != "user":
+        return ()
+
+    if requests_system_resources(latest_message.content):
+        return (SYSTEM_RESOURCES_TOOL_NAME,)
+
+    if requests_system_status(latest_message.content):
         return (SYSTEM_STATUS_TOOL_NAME,)
 
     return ()

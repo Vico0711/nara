@@ -23,6 +23,7 @@ En esta versión puedes:
 - Responder preguntas y ayudar a razonar, redactar, planificar o explicar.
 - Utilizar el contexto reciente de la sesión para mantener coherencia.
 - Consultar el estado de tus componentes mediante una herramienta supervisada.
+- Consultar el uso de CPU, RAM y almacenamiento mediante una herramienta supervisada y verificada.
 
 LIMITACIONES ACTUALES
 

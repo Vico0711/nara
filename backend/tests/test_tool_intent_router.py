@@ -1,5 +1,6 @@
 from app.schemas import ConversationMessage
 from app.tool_intent_router import (
+    SYSTEM_RESOURCES_TOOL_NAME,
     SYSTEM_STATUS_TOOL_NAME,
     select_tool_names,
 )
@@ -59,6 +60,35 @@ def test_ignores_general_database_explanation() -> None:
 def test_ignores_conversational_wellbeing_question() -> None:
     selected = select_tool_names(
         build_messages("¿Cómo estás, NARA?")
+    )
+
+    assert selected == ()
+
+def test_selects_system_resources_for_usage_request() -> None:
+    selected = select_tool_names(
+        build_messages(
+            "Revisa el uso actual de CPU, RAM y almacenamiento."
+        )
+    )
+
+    assert selected == (SYSTEM_RESOURCES_TOOL_NAME,)
+
+
+def test_selects_system_resources_for_ram_capacity() -> None:
+    selected = select_tool_names(
+        build_messages(
+            "NARA, dime cuánta memoria RAM tengo disponible."
+        )
+    )
+
+    assert selected == (SYSTEM_RESOURCES_TOOL_NAME,)
+
+
+def test_ignores_general_ram_explanation() -> None:
+    selected = select_tool_names(
+        build_messages(
+            "Explícame cómo funciona la memoria RAM."
+        )
     )
 
     assert selected == ()

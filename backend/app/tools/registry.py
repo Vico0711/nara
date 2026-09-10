@@ -66,3 +66,124 @@ tool_registry.register(
         },
     )
 )
+
+tool_registry.register(
+    ToolContract(
+        name="system.inspect_resources",
+        display_name="Consultar recursos del equipo",
+        description=(
+            "Consulta el uso actual de CPU, memoria RAM y "
+            "almacenamiento principal sin modificar el equipo."
+        ),
+        version="0.1.0",
+        capability="system",
+        action="inspect_resources",
+        risk_level=ToolRiskLevel.READ_ONLY,
+        confirmation_mode=ConfirmationMode.NEVER,
+        availability=ToolAvailability.AVAILABLE,
+        timeout_seconds=8,
+        input_schema={
+            "type": "object",
+            "properties": {},
+            "additionalProperties": False,
+        },
+        output_schema={
+            "type": "object",
+            "properties": {
+                "captured_at": {
+                    "type": "string",
+                    "minLength": 1,
+                },
+                "cpu": {
+                    "type": "object",
+                    "properties": {
+                        "usage_percent": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 100,
+                        },
+                        "physical_cores": {
+                            "anyOf": [
+                                {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                },
+                                {"type": "null"},
+                            ]
+                        },
+                        "logical_cores": {
+                            "type": "integer",
+                            "minimum": 1,
+                        },
+                    },
+                    "required": [
+                        "usage_percent",
+                        "physical_cores",
+                        "logical_cores",
+                    ],
+                    "additionalProperties": False,
+                },
+                "memory": {
+                    "type": "object",
+                    "properties": {
+                        "total_bytes": {
+                            "type": "integer",
+                            "minimum": 1,
+                        },
+                        "available_bytes": {
+                            "type": "integer",
+                            "minimum": 0,
+                        },
+                        "used_percent": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 100,
+                        },
+                    },
+                    "required": [
+                        "total_bytes",
+                        "available_bytes",
+                        "used_percent",
+                    ],
+                    "additionalProperties": False,
+                },
+                "storage": {
+                    "type": "object",
+                    "properties": {
+                        "path": {
+                            "type": "string",
+                            "minLength": 1,
+                        },
+                        "total_bytes": {
+                            "type": "integer",
+                            "minimum": 1,
+                        },
+                        "free_bytes": {
+                            "type": "integer",
+                            "minimum": 0,
+                        },
+                        "used_percent": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 100,
+                        },
+                    },
+                    "required": [
+                        "path",
+                        "total_bytes",
+                        "free_bytes",
+                        "used_percent",
+                    ],
+                    "additionalProperties": False,
+                },
+            },
+            "required": [
+                "captured_at",
+                "cpu",
+                "memory",
+                "storage",
+            ],
+            "additionalProperties": False,
+        },
+    )
+)

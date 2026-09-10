@@ -67,9 +67,25 @@ def test_lists_registered_contracts(
 
     contracts = response.json()
 
-    assert len(contracts) == 1
-    assert contracts[0]["name"] == "system.inspect_status"
-    assert contracts[0]["availability"] == "available"
+    assert len(contracts) == 2
+
+    contracts_by_name = {
+        contract["name"]: contract
+        for contract in contracts
+    }
+
+    assert (
+        contracts_by_name[
+            "system.inspect_status"
+        ]["availability"]
+        == "available"
+    )
+    assert (
+        contracts_by_name[
+            "system.inspect_resources"
+        ]["availability"]
+        == "available"
+    )
 
 
 def test_supervisor_prepares_available_read_only_tool(

@@ -90,6 +90,57 @@ export interface SystemResourcesRunResult {
     completed_at: string;
 }
 
+export type GpuVendor =
+    | "nvidia"
+    | "amd"
+    | "intel"
+    | "unknown";
+
+export type NvidiaSmiStatus =
+    | "success"
+    | "unavailable"
+    | "query_failed";
+
+export interface SystemGpuAdapter {
+    name: string;
+    vendor: GpuVendor;
+    windows_reported_memory_bytes: number | null;
+    driver_version: string | null;
+    video_processor: string | null;
+}
+
+export interface NvidiaGpuMetrics {
+    index: number;
+    name: string;
+    driver_version: string | null;
+    memory_total_mib: number | null;
+    memory_used_mib: number | null;
+    memory_free_mib: number | null;
+    utilization_percent: number | null;
+    temperature_c: number | null;
+    power_draw_w: number | null;
+}
+
+export interface SystemGpuData {
+    captured_at: string;
+    adapters: SystemGpuAdapter[];
+    nvidia_smi: {
+        status: NvidiaSmiStatus;
+        gpus: NvidiaGpuMetrics[];
+    };
+}
+
+export interface SystemGpuRunResult {
+    request_id: string;
+    tool_name: "system.inspect_gpu";
+    status: ToolRunStatus;
+    summary: string;
+    data: SystemGpuData | null;
+    verification: ToolVerification | null;
+    started_at: string;
+    completed_at: string;
+}
+
 export interface ConversationMessagePayload {
     role: "user" | "assistant";
     content: string;
@@ -320,6 +371,107 @@ function isSystemResourcesRunResult(
     );
 }
 
+function isNullableString(
+    value: unknown,
+): value is string | null {
+    return typeof value === "string" || value === null;
+}
+
+function isNullableNumber(
+    value: unknown,
+): value is number | null {
+    return typeof value === "number" || value === null;
+}
+
+function isGpuVendor(value: unknown): value is GpuVendor {
+    return (
+        value === "nvidia" ||
+        value === "amd" ||
+        value === "intel" ||
+        value === "unknown"
+    );
+}
+
+function isNvidiaSmiStatus(
+    value: unknown,
+): value is NvidiaSmiStatus {
+    return (
+        value === "success" ||
+        value === "unavailable" ||
+        value === "query_failed"
+    );
+}
+
+function isSystemGpuAdapter(
+    value: unknown,
+): value is SystemGpuAdapter {
+    return (
+        isRecord(value) &&
+        typeof value.name === "string" &&
+        isGpuVendor(value.vendor) &&
+        isNullableNumber(
+            value.windows_reported_memory_bytes,
+        ) &&
+        isNullableString(value.driver_version) &&
+        isNullableString(value.video_processor)
+    );
+}
+
+function isNvidiaGpuMetrics(
+    value: unknown,
+): value is NvidiaGpuMetrics {
+    return (
+        isRecord(value) &&
+        typeof value.index === "number" &&
+        typeof value.name === "string" &&
+        isNullableString(value.driver_version) &&
+        isNullableNumber(value.memory_total_mib) &&
+        isNullableNumber(value.memory_used_mib) &&
+        isNullableNumber(value.memory_free_mib) &&
+        isNullableNumber(value.utilization_percent) &&
+        isNullableNumber(value.temperature_c) &&
+        isNullableNumber(value.power_draw_w)
+    );
+}
+
+function isSystemGpuData(
+    value: unknown,
+): value is SystemGpuData {
+    return (
+        isRecord(value) &&
+        typeof value.captured_at === "string" &&
+        Array.isArray(value.adapters) &&
+        value.adapters.length > 0 &&
+        value.adapters.every(isSystemGpuAdapter) &&
+        isRecord(value.nvidia_smi) &&
+        isNvidiaSmiStatus(value.nvidia_smi.status) &&
+        Array.isArray(value.nvidia_smi.gpus) &&
+        value.nvidia_smi.gpus.every(isNvidiaGpuMetrics)
+    );
+}
+
+function isSystemGpuRunResult(
+    value: unknown,
+): value is SystemGpuRunResult {
+    return (
+        isRecord(value) &&
+        typeof value.request_id === "string" &&
+        value.tool_name === "system.inspect_gpu" &&
+        isToolRunStatus(value.status) &&
+        typeof value.summary === "string" &&
+        (
+            value.data === null ||
+            isSystemGpuData(value.data)
+        ) &&
+        (
+            value.verification === null ||
+            isToolVerification(value.verification)
+        ) &&
+        typeof value.started_at === "string" &&
+        typeof value.completed_at === "string"
+    );
+}
+
 async function readError(response: Response): Promise<string> {
     const data: unknown = await response.json().catch(() => null);
 
@@ -482,6 +634,62 @@ Promise<SystemResourcesRunResult> {
         ) {
             throw new Error(
                 "La lectura de recursos tardó demasiado",
+            );
+        }
+
+        throw error;
+    } finally {
+        window.clearTimeout(timeoutId);
+    }
+}
+
+export async function runSystemGpu():
+Promise<SystemGpuRunResult> {
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(
+        () => controller.abort(),
+        20_000,
+    );
+
+    try {
+        const response = await authenticatedFetch(
+            `${CORE_URL}/tools/run`,
+            {
+                method: "POST",
+                headers: {
+                    Accept: "application/json",
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({
+                    tool_name: "system.inspect_gpu",
+                    arguments: {},
+                    requested_by: "user",
+                    created_at: new Date().toISOString(),
+                }),
+                signal: controller.signal,
+            },
+        );
+
+        if (!response.ok) {
+            throw new Error(await readError(response));
+        }
+
+        const data: unknown = await response.json();
+
+        if (!isSystemGpuRunResult(data)) {
+            throw new Error(
+                "La consulta de GPU devolvió un resultado no válido",
+            );
+        }
+
+        return data;
+    } catch (error) {
+        if (
+            error instanceof DOMException &&
+            error.name === "AbortError"
+        ) {
+            throw new Error(
+                "La consulta de GPU tardó demasiado",
             );
         }
 

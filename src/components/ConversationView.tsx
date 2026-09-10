@@ -25,6 +25,19 @@ interface ChatMessage {
     toolActivity?: ChatToolActivity | null;
 }
 
+function getToolDisplayName(toolName: string): string {
+    const displayNames: Record<string, string> = {
+        "system.inspect_status": "Estado del sistema",
+        "system.inspect_resources": "Recursos del sistema",
+        "system.inspect_gpu": "Procesadores gráficos",
+    };
+
+    return (
+        displayNames[toolName] ??
+        "Herramienta supervisada"
+    );
+}
+
 function NaraPresence() {
     return (
         <div
@@ -198,13 +211,9 @@ export function ConversationView({
                         )}
 
                         <span>
-                            {message.toolActivity.tool_name ===
-                                "system.inspect_status"
-                                    ? "Estado del sistema"
-                                    : message.toolActivity.tool_name ===
-                                        "system.inspect_resources"
-                                    ? "Recursos del sistema"
-                                    : "Herramienta supervisada"}
+                            {getToolDisplayName(
+                                message.toolActivity.tool_name,
+                            )}
                         </span>
 
                         <strong>

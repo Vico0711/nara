@@ -14,7 +14,9 @@ from app.tools.runtime import (
 )
 
 
-TOOL_NAME = "system.inspect_status"
+STATUS_TOOL_NAME = "system.inspect_status"
+RESOURCES_TOOL_NAME = "system.inspect_resources"
+GPU_TOOL_NAME = "system.inspect_gpu"
 
 
 class FakeOllamaClient:
@@ -91,7 +93,7 @@ def build_turn(
     )
 
 
-def build_tool_result(
+def build_status_tool_result(
     status: ToolRunStatus = ToolRunStatus.SUCCESS,
 ) -> ToolRunResult:
     now = datetime.now(timezone.utc)
@@ -99,7 +101,7 @@ def build_tool_result(
 
     return ToolRunResult(
         request_id=uuid4(),
-        tool_name=TOOL_NAME,
+        tool_name=STATUS_TOOL_NAME,
         status=status,
         summary=(
             "La herramienta terminó correctamente."
@@ -123,6 +125,122 @@ def build_tool_result(
             )
             if successful
             else None
+        ),
+        started_at=now,
+        completed_at=now,
+    )
+
+
+def build_resources_tool_result() -> ToolRunResult:
+    now = datetime.now(timezone.utc)
+
+    return ToolRunResult(
+        request_id=uuid4(),
+        tool_name=RESOURCES_TOOL_NAME,
+        status=ToolRunStatus.SUCCESS,
+        summary="La herramienta terminó correctamente.",
+        data={
+            "captured_at": now.isoformat(),
+            "cpu": {
+                "usage_percent": 24.5,
+                "physical_cores": 8,
+                "logical_cores": 16,
+            },
+            "memory": {
+                "total_bytes": 16 * 1024 ** 3,
+                "available_bytes": 6 * 1024 ** 3,
+                "used_percent": 62.5,
+            },
+            "storage": {
+                "path": "C:\\",
+                "total_bytes": 512 * 1024 ** 3,
+                "free_bytes": 128 * 1024 ** 3,
+                "used_percent": 75.0,
+            },
+        },
+        verification=VerificationResult(
+            passed=True,
+            summary="Las métricas fueron comprobadas.",
+            evidence={"verified": True},
+        ),
+        started_at=now,
+        completed_at=now,
+    )
+
+
+def build_gpu_tool_result(
+    provider_status: str = "success",
+) -> ToolRunResult:
+    now = datetime.now(timezone.utc)
+
+    nvidia_gpus = (
+        [
+            {
+                "index": 0,
+                "name": (
+                    "NVIDIA GeForce RTX 3050 Ti Laptop GPU"
+                ),
+                "driver_version": "610.47",
+                "memory_total_mib": 4096,
+                "memory_used_mib": 2343,
+                "memory_free_mib": 1620,
+                "utilization_percent": 12.0,
+                "temperature_c": 55.0,
+                "power_draw_w": 23.69,
+            }
+        ]
+        if provider_status == "success"
+        else []
+    )
+
+    return ToolRunResult(
+        request_id=uuid4(),
+        tool_name=GPU_TOOL_NAME,
+        status=ToolRunStatus.SUCCESS,
+        summary="La herramienta terminó correctamente.",
+        data={
+            "captured_at": now.isoformat(),
+            "adapters": [
+                {
+                    "name": "AMD Radeon(TM) Graphics",
+                    "vendor": "amd",
+                    "windows_reported_memory_bytes": (
+                        536_870_912
+                    ),
+                    "driver_version": "30.0.13002.19003",
+                    "video_processor": (
+                        "AMD Radeon Graphics Processor "
+                        "(0x1638)"
+                    ),
+                },
+                {
+                    "name": (
+                        "NVIDIA GeForce RTX 3050 Ti "
+                        "Laptop GPU"
+                    ),
+                    "vendor": "nvidia",
+                    "windows_reported_memory_bytes": (
+                        4_293_918_720
+                    ),
+                    "driver_version": "32.0.16.1047",
+                    "video_processor": (
+                        "NVIDIA GeForce RTX 3050 Ti "
+                        "Laptop GPU"
+                    ),
+                },
+            ],
+            "nvidia_smi": {
+                "status": provider_status,
+                "gpus": nvidia_gpus,
+            },
+        },
+        verification=VerificationResult(
+            passed=True,
+            summary=(
+                "El inventario y las métricas de GPU "
+                "fueron verificados."
+            ),
+            evidence={"verified": True},
         ),
         started_at=now,
         completed_at=now,
@@ -178,11 +296,11 @@ def test_normal_conversation_does_not_receive_tools(
     assert fake_runtime.proposals == []
 
 
-def test_executes_and_returns_verified_tool_result(
+def test_returns_deterministic_system_status(
     monkeypatch,
 ) -> None:
     tool_call = OllamaToolCall(
-        name=TOOL_NAME,
+        name=STATUS_TOOL_NAME,
         arguments={},
     )
 
@@ -192,15 +310,11 @@ def test_executes_and_returns_verified_tool_result(
                 content="",
                 duration_ms=5,
                 tool_calls=(tool_call,),
-            ),
-            build_turn(
-                content="Todos los componentes están disponibles.",
-                duration_ms=7,
-            ),
+            )
         ]
     )
     fake_runtime = FakeToolRuntime(
-        build_tool_result()
+        build_status_tool_result()
     )
 
     monkeypatch.setattr(
@@ -223,27 +337,218 @@ def test_executes_and_returns_verified_tool_result(
     )
 
     assert result.reply == (
-        "Todos los componentes están disponibles."
+        "Comprobé los componentes cubiertos por "
+        "el diagnóstico actual:\n\n"
+        "• Núcleo local: Disponible\n"
+        "• Ollama: Disponible\n"
+        "• SQLite: Disponible\n\n"
+        "Los tres componentes comprobados respondieron "
+        "correctamente.\n"
+        "Esta comprobación no evalúa todas las "
+        "herramientas, procesos o posibles errores "
+        "internos de NARA."
     )
-    assert result.duration_ms == 12
+    assert result.duration_ms == 5
     assert result.tool_activity is not None
     assert result.tool_activity.status == "success"
     assert result.tool_activity.verified is True
 
     assert len(fake_runtime.proposals) == 1
-    assert fake_runtime.proposals[0].requested_by == "model"
-    assert fake_runtime.proposals[0].tool_name == TOOL_NAME
+    assert (
+        fake_runtime.proposals[0].requested_by
+        == "model"
+    )
+    assert (
+        fake_runtime.proposals[0].tool_name
+        == STATUS_TOOL_NAME
+    )
 
-    assert len(fake_ollama.calls) == 2
+    assert len(fake_ollama.calls) == 1
     assert (
         fake_ollama.calls[0]["tools"][0]["function"]["name"]
-        == TOOL_NAME
+        == STATUS_TOOL_NAME
     )
-    assert fake_ollama.calls[1]["tools"] is None
+
+
+def test_returns_deterministic_system_resources(
+    monkeypatch,
+) -> None:
+    tool_call = OllamaToolCall(
+        name=RESOURCES_TOOL_NAME,
+        arguments={},
+    )
+
+    fake_ollama = FakeOllamaClient(
+        [
+            build_turn(
+                content="",
+                duration_ms=5,
+                tool_calls=(tool_call,),
+            )
+        ]
+    )
+    fake_runtime = FakeToolRuntime(
+        build_resources_tool_result()
+    )
+
+    monkeypatch.setattr(
+        orchestrator_module,
+        "ollama_client",
+        fake_ollama,
+    )
+    monkeypatch.setattr(
+        orchestrator_module,
+        "tool_runtime",
+        fake_runtime,
+    )
+
+    result = asyncio.run(
+        ConversationOrchestrator().chat(
+            build_message(
+                "Consulta el uso actual de CPU, RAM "
+                "y almacenamiento."
+            )
+        )
+    )
+
+    assert result.reply == (
+        "Realicé una medición puntual de los recursos "
+        "del equipo:\n\n"
+        "• CPU: 24,5 % de uso\n"
+        "  Núcleos: 8 físicos y 16 lógicos\n\n"
+        "• RAM: 62,5 % de uso\n"
+        "  6,0 GiB disponibles de 16,0 GiB\n\n"
+        "• Almacenamiento principal (C:\\): "
+        "75,0 % usado\n"
+        "  128,0 GiB libres de 512,0 GiB\n\n"
+        "Estos valores corresponden al momento de la "
+        "captura y pueden cambiar."
+    )
+    assert result.duration_ms == 5
+    assert result.tool_activity is not None
+    assert result.tool_activity.status == "success"
+    assert result.tool_activity.verified is True
+
+    assert len(fake_runtime.proposals) == 1
     assert (
-        fake_ollama.calls[1]["messages"][-1]["role"]
-        == "tool"
+        fake_runtime.proposals[0].tool_name
+        == RESOURCES_TOOL_NAME
     )
+    assert len(fake_ollama.calls) == 1
+
+
+def test_returns_deterministic_system_gpu(
+    monkeypatch,
+) -> None:
+    tool_call = OllamaToolCall(
+        name=GPU_TOOL_NAME,
+        arguments={},
+    )
+
+    fake_ollama = FakeOllamaClient(
+        [
+            build_turn(
+                content="",
+                duration_ms=5,
+                tool_calls=(tool_call,),
+            )
+        ]
+    )
+    fake_runtime = FakeToolRuntime(
+        build_gpu_tool_result()
+    )
+
+    monkeypatch.setattr(
+        orchestrator_module,
+        "ollama_client",
+        fake_ollama,
+    )
+    monkeypatch.setattr(
+        orchestrator_module,
+        "tool_runtime",
+        fake_runtime,
+    )
+
+    result = asyncio.run(
+        ConversationOrchestrator().chat(
+            build_message(
+                "Consulta el estado actual de mi GPU."
+            )
+        )
+    )
+
+    assert "AMD Radeon(TM) Graphics (AMD)" in result.reply
+    assert (
+        "NVIDIA GeForce RTX 3050 Ti Laptop GPU (NVIDIA)"
+        in result.reply
+    )
+    assert (
+        "Memoria reportada por Windows: 0,5 GiB"
+        in result.reply
+    )
+    assert (
+        "Memoria reportada por Windows: 4,0 GiB"
+        in result.reply
+    )
+    assert (
+        "Controlador de Windows: 30.0.13002.19003"
+        in result.reply
+    )
+    assert (
+        "Controlador de Windows: 32.0.16.1047"
+        in result.reply
+    )
+    assert (
+        "Controlador informado por NVIDIA: 610.47"
+        in result.reply
+    )
+    assert "VRAM total: 4096 MiB" in result.reply
+    assert "VRAM usada: 2343 MiB" in result.reply
+    assert "VRAM libre: 1620 MiB" in result.reply
+    assert "Uso: 12,0 %" in result.reply
+    assert "Temperatura: 55,0 °C" in result.reply
+    assert "Consumo actual: 23,7 W" in result.reply
+    assert "no el límite de potencia" in result.reply
+
+    assert result.duration_ms == 5
+    assert result.tool_activity is not None
+    assert result.tool_activity.status == "success"
+    assert result.tool_activity.verified is True
+
+    assert len(fake_runtime.proposals) == 1
+    assert (
+        fake_runtime.proposals[0].tool_name
+        == GPU_TOOL_NAME
+    )
+    assert len(fake_ollama.calls) == 1
+
+
+def test_gpu_reply_handles_unavailable_nvidia_smi() -> None:
+    result = build_gpu_tool_result("unavailable")
+
+    assert result.data is not None
+
+    reply = orchestrator_module._build_system_gpu_reply(
+        result.data
+    )
+
+    assert "AMD Radeon(TM) Graphics" in reply
+    assert "NVIDIA GeForce RTX 3050 Ti Laptop GPU" in reply
+    assert "nvidia-smi no está disponible" in reply
+    assert "VRAM usada" not in reply
+
+
+def test_gpu_reply_handles_failed_nvidia_query() -> None:
+    result = build_gpu_tool_result("query_failed")
+
+    assert result.data is not None
+
+    reply = orchestrator_module._build_system_gpu_reply(
+        result.data
+    )
+
+    assert "la consulta de métricas falló" in reply
+    assert "VRAM usada" not in reply
 
 
 def test_blocks_tool_not_selected_by_router(
@@ -256,7 +561,7 @@ def test_blocks_tool_not_selected_by_router(
                 duration_ms=5,
                 tool_calls=(
                     OllamaToolCall(
-                        name=TOOL_NAME,
+                        name=STATUS_TOOL_NAME,
                         arguments={},
                     ),
                 ),
@@ -299,7 +604,7 @@ def test_does_not_send_failed_result_back_to_model(
                 duration_ms=5,
                 tool_calls=(
                     OllamaToolCall(
-                        name=TOOL_NAME,
+                        name=STATUS_TOOL_NAME,
                         arguments={},
                     ),
                 ),
@@ -307,7 +612,7 @@ def test_does_not_send_failed_result_back_to_model(
         ]
     )
     fake_runtime = FakeToolRuntime(
-        build_tool_result(
+        build_status_tool_result(
             ToolRunStatus.FAILURE
         )
     )
@@ -336,3 +641,20 @@ def test_does_not_send_failed_result_back_to_model(
     assert result.tool_activity.status == "failure"
     assert result.tool_activity.verified is False
     assert len(fake_ollama.calls) == 1
+
+
+def test_system_status_reports_unavailable_component() -> None:
+    reply = orchestrator_module._build_system_status_reply(
+        {
+            "core_online": True,
+            "ollama_online": False,
+            "database_online": True,
+        }
+    )
+
+    assert "• Ollama: No disponible" in reply
+    assert (
+        "Uno o más de los componentes comprobados "
+        "no están disponibles."
+        in reply
+    )

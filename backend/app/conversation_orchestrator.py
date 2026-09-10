@@ -1,5 +1,6 @@
 import json
 from datetime import datetime, timezone
+from typing import Any
 
 from pydantic import ValidationError
 
@@ -22,9 +23,337 @@ from .tools.runtime import (
 
 from .tool_intent_router import select_tool_names
 
-
 MAX_TOOL_CALLS_PER_MESSAGE = 1
 
+SYSTEM_STATUS_TOOL_NAME = "system.inspect_status"
+
+SYSTEM_RESOURCES_TOOL_NAME = "system.inspect_resources"
+SYSTEM_GPU_TOOL_NAME = "system.inspect_gpu"
+BYTES_PER_GIB = 1024 ** 3
+
+def _build_system_status_reply(
+    data: dict[str, Any],
+) -> str:
+    components = (
+        (
+            "Núcleo local",
+            data.get("core_online") is True,
+        ),
+        (
+            "Ollama",
+            data.get("ollama_online") is True,
+        ),
+        (
+            "SQLite",
+            data.get("database_online") is True,
+        ),
+    )
+
+    component_lines = [
+        (
+            f"• {name}: "
+            f"{'Disponible' if available else 'No disponible'}"
+        )
+        for name, available in components
+    ]
+
+    if all(available for _, available in components):
+        conclusion = (
+            "Los tres componentes comprobados respondieron "
+            "correctamente."
+        )
+    else:
+        conclusion = (
+            "Uno o más de los componentes comprobados no "
+            "están disponibles."
+        )
+
+    return "\n".join(
+        [
+            (
+                "Comprobé los componentes cubiertos por "
+                "el diagnóstico actual:"
+            ),
+            "",
+            *component_lines,
+            "",
+            conclusion,
+            (
+                "Esta comprobación no evalúa todas las "
+                "herramientas, procesos o posibles errores "
+                "internos de NARA."
+            ),
+        ]
+    )
+
+def _format_decimal(
+    value: int | float,
+) -> str:
+    return f"{float(value):.1f}".replace(".", ",")
+
+
+def _format_gib(
+    value: int,
+) -> str:
+    return _format_decimal(value / BYTES_PER_GIB)
+
+
+def _build_system_resources_reply(
+    data: dict[str, Any],
+) -> str:
+    cpu = data["cpu"]
+    memory = data["memory"]
+    storage = data["storage"]
+
+    return "\n".join(
+        [
+            (
+                "Realicé una medición puntual de los "
+                "recursos del equipo:"
+            ),
+            "",
+            (
+                "• CPU: "
+                f"{_format_decimal(cpu['usage_percent'])} % "
+                "de uso"
+            ),
+            (
+                "  Núcleos: "
+                f"{cpu['physical_cores']} físicos y "
+                f"{cpu['logical_cores']} lógicos"
+            ),
+            "",
+            (
+                "• RAM: "
+                f"{_format_decimal(memory['used_percent'])} % "
+                "de uso"
+            ),
+            (
+                f"  {_format_gib(memory['available_bytes'])} GiB "
+                "disponibles de "
+                f"{_format_gib(memory['total_bytes'])} GiB"
+            ),
+            "",
+            (
+                "• Almacenamiento principal "
+                f"({storage['path']}): "
+                f"{_format_decimal(storage['used_percent'])} % "
+                "usado"
+            ),
+            (
+                f"  {_format_gib(storage['free_bytes'])} GiB "
+                "libres de "
+                f"{_format_gib(storage['total_bytes'])} GiB"
+            ),
+            "",
+            (
+                "Estos valores corresponden al momento de la "
+                "captura y pueden cambiar."
+            ),
+        ]
+    )
+
+def _format_optional_decimal(
+    value: Any,
+    unit: str,
+) -> str:
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+    ):
+        return "No disponible"
+
+    return f"{_format_decimal(value)} {unit}"
+
+
+def _format_optional_integer(
+    value: Any,
+    unit: str,
+) -> str:
+    if isinstance(value, bool) or not isinstance(value, int):
+        return "No disponible"
+
+    return f"{value} {unit}"
+
+
+def _format_windows_memory(
+    value: Any,
+) -> str:
+    if isinstance(value, bool) or not isinstance(value, int):
+        return "No disponible"
+
+    return f"{_format_gib(value)} GiB"
+
+
+def _build_system_gpu_reply(
+    data: dict[str, Any],
+) -> str:
+    adapters = data.get("adapters", [])
+    nvidia_smi = data.get("nvidia_smi", {})
+
+    lines = [
+        "Inventario de adaptadores detectado por Windows:",
+        "",
+    ]
+
+    if adapters:
+        for index, adapter in enumerate(adapters):
+            if index > 0:
+                lines.append("")
+
+            name = (
+                adapter.get("name")
+                or "Adaptador sin nombre"
+            )
+            vendor = str(
+                adapter.get("vendor", "unknown")
+            ).upper()
+            windows_memory = _format_windows_memory(
+                adapter.get(
+                    "windows_reported_memory_bytes"
+                )
+            )
+            windows_driver = (
+                adapter.get("driver_version")
+                or "No disponible"
+            )
+            video_processor = (
+                adapter.get("video_processor")
+                or "No disponible"
+            )
+
+            lines.extend(
+                [
+                    f"• {name} ({vendor})",
+                    (
+                        "  Memoria reportada por Windows: "
+                        f"{windows_memory}"
+                    ),
+                    (
+                        "  Controlador de Windows: "
+                        f"{windows_driver}"
+                    ),
+                    (
+                        "  Procesador gráfico: "
+                        f"{video_processor}"
+                    ),
+                ]
+            )
+    else:
+        lines.append(
+            "Windows no devolvió adaptadores gráficos."
+        )
+
+    lines.append("")
+
+    provider_status = nvidia_smi.get("status")
+    nvidia_gpus = nvidia_smi.get("gpus", [])
+
+    if provider_status == "success" and nvidia_gpus:
+        lines.extend(
+            [
+                (
+                    "Métricas dinámicas proporcionadas "
+                    "por NVIDIA:"
+                ),
+                "",
+            ]
+        )
+
+        for index, gpu in enumerate(nvidia_gpus):
+            if index > 0:
+                lines.append("")
+
+            gpu_name = (
+                gpu.get("name")
+                or "GPU NVIDIA"
+            )
+            gpu_index = gpu.get("index")
+            nvidia_driver = (
+                gpu.get("driver_version")
+                or "No disponible"
+            )
+            utilization = _format_optional_decimal(
+                gpu.get("utilization_percent"),
+                "%",
+            )
+            memory_total = _format_optional_integer(
+                gpu.get("memory_total_mib"),
+                "MiB",
+            )
+            memory_used = _format_optional_integer(
+                gpu.get("memory_used_mib"),
+                "MiB",
+            )
+            memory_free = _format_optional_integer(
+                gpu.get("memory_free_mib"),
+                "MiB",
+            )
+            temperature = _format_optional_decimal(
+                gpu.get("temperature_c"),
+                "°C",
+            )
+            power_draw = _format_optional_decimal(
+                gpu.get("power_draw_w"),
+                "W",
+            )
+
+            index_text = (
+                f", índice {gpu_index}"
+                if (
+                    isinstance(gpu_index, int)
+                    and not isinstance(gpu_index, bool)
+                )
+                else ""
+            )
+
+            lines.extend(
+                [
+                    f"• {gpu_name}{index_text}",
+                    (
+                        "  Controlador informado por NVIDIA: "
+                        f"{nvidia_driver}"
+                    ),
+                    f"  Uso: {utilization}",
+                    f"  VRAM total: {memory_total}",
+                    f"  VRAM usada: {memory_used}",
+                    f"  VRAM libre: {memory_free}",
+                    f"  Temperatura: {temperature}",
+                    f"  Consumo actual: {power_draw}",
+                ]
+            )
+
+        lines.extend(
+            [
+                "",
+                (
+                    "Estas métricas son lecturas puntuales "
+                    "y pueden cambiar."
+                ),
+                (
+                    "El consumo informado es el valor actual, "
+                    "no el límite de potencia de la GPU."
+                ),
+            ]
+        )
+    elif provider_status == "unavailable":
+        lines.append(
+            "nvidia-smi no está disponible. Solo se presenta "
+            "el inventario detectado por Windows."
+        )
+    elif provider_status == "query_failed":
+        lines.append(
+            "nvidia-smi fue detectado, pero la consulta de "
+            "métricas falló. Solo se presenta el inventario "
+            "detectado por Windows."
+        )
+    else:
+        lines.append(
+            "NVIDIA no devolvió métricas dinámicas utilizables. "
+            "Solo se presenta el inventario detectado por Windows."
+        )
+
+    return "\n".join(lines)
 
 def _available_ollama_tools(
     tool_names: tuple[str, ...],
@@ -183,6 +512,36 @@ class ConversationOrchestrator:
                 reply=(
                     "No pude completar la consulta solicitada. "
                     f"{result.summary}"
+                ),
+                model=first_turn.model,
+                duration_ms=first_turn.duration_ms,
+                tool_activity=activity,
+            )
+
+        if result.tool_name == SYSTEM_STATUS_TOOL_NAME:
+            return ChatResponse(
+                reply=_build_system_status_reply(
+                    result.data
+                ),
+                model=first_turn.model,
+                duration_ms=first_turn.duration_ms,
+                tool_activity=activity,
+            )
+
+        if result.tool_name == SYSTEM_RESOURCES_TOOL_NAME:
+            return ChatResponse(
+                reply=_build_system_resources_reply(
+                    result.data
+                ),
+                model=first_turn.model,
+                duration_ms=first_turn.duration_ms,
+                tool_activity=activity,
+            )
+
+        if result.tool_name == SYSTEM_GPU_TOOL_NAME:
+            return ChatResponse(
+                reply=_build_system_gpu_reply(
+                    result.data
                 ),
                 model=first_turn.model,
                 duration_ms=first_turn.duration_ms,

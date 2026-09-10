@@ -154,3 +154,110 @@ def test_ignores_general_gpu_temperature_question() -> None:
     )
 
     assert selected == ()
+
+def test_selects_gpu_for_polite_status_request() -> None:
+    selected = select_tool_names(
+        build_messages(
+            "Me gustaría que me digas cuál es el estado de mi GPU."
+        )
+    )
+
+    assert selected == (SYSTEM_GPU_TOOL_NAME,)
+
+
+def test_selects_gpu_after_explicit_confirmation() -> None:
+    messages = [
+        ConversationMessage(
+            role="user",
+            content=(
+                "Me gustaría que me digas cuál es "
+                "el estado de mi GPU."
+            ),
+        ),
+        ConversationMessage(
+            role="assistant",
+            content=(
+                "Puedo utilizar la herramienta supervisada. "
+                "¿Quieres que te muestre las métricas?"
+            ),
+        ),
+        ConversationMessage(
+            role="user",
+            content="Sí, por favor.",
+        ),
+    ]
+
+    selected = select_tool_names(messages)
+
+    assert selected == (SYSTEM_GPU_TOOL_NAME,)
+
+
+def test_does_not_reuse_unrelated_gpu_explanation() -> None:
+    messages = [
+        ConversationMessage(
+            role="user",
+            content="Explícame qué es una GPU.",
+        ),
+        ConversationMessage(
+            role="assistant",
+            content="¿Quieres que te explique algo más?",
+        ),
+        ConversationMessage(
+            role="user",
+            content="Sí, por favor.",
+        ),
+    ]
+
+    selected = select_tool_names(messages)
+
+    assert selected == ()
+
+def test_selects_status_for_general_system_state() -> None:
+    selected = select_tool_names(
+        build_messages(
+            "¿Podrías decirme cuál es el estado actual del sistema?"
+        )
+    )
+
+    assert selected == (SYSTEM_STATUS_TOOL_NAME,)
+
+
+def test_selects_status_for_self_analysis_request() -> None:
+    selected = select_tool_names(
+        build_messages(
+            "Realiza un autoanálisis y verifica que todo "
+            "esté funcionando en orden."
+        )
+    )
+
+    assert selected == (SYSTEM_STATUS_TOOL_NAME,)
+
+
+def test_ignores_operating_system_explanation() -> None:
+    selected = select_tool_names(
+        build_messages(
+            "Explícame qué es un sistema operativo."
+        )
+    )
+
+    assert selected == ()
+
+def test_selects_resources_for_current_analysis() -> None:
+    selected = select_tool_names(
+        build_messages(
+            "NARA, dame un análisis actual de CPU, "
+            "RAM y almacenamiento."
+        )
+    )
+
+    assert selected == (SYSTEM_RESOURCES_TOOL_NAME,)
+
+def test_ignores_general_ram_explanation_with_dame() -> None:
+    selected = select_tool_names(
+        build_messages(
+            "Dame una explicación general sobre cómo "
+            "funciona la memoria RAM."
+        )
+    )
+
+    assert selected == ()

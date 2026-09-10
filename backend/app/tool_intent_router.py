@@ -20,6 +20,15 @@ SYSTEM_TARGET_MARKERS = (
     "sqlite",
     "base de datos",
     "servicios de nara",
+    "estado del sistema",
+    "estado actual del sistema",
+    "estado general del sistema",
+    "autoanalisis",
+    "autodiagnostico",
+    "tu funcionamiento",
+    "todo este funcionando",
+    "todo funciona",
+    "todo en orden",
 )
 
 STATUS_MARKERS = (
@@ -34,6 +43,12 @@ STATUS_MARKERS = (
     "salud",
     "como esta",
     "como estan",
+    "autoanalisis",
+    "autodiagnostico",
+    "revision",
+    "en orden",
+    "problema",
+    "error",
 )
 
 REQUEST_MARKERS = (
@@ -52,6 +67,20 @@ REQUEST_MARKERS = (
     "identifica",
     "como esta",
     "como estan",
+    "digas",
+    "decirme",
+    "quiero saber",
+    "quisiera saber",
+    "me gustaria saber",
+    "me gustaria conocer",
+    "reporta",
+    "reportame",
+    "realiza",
+    "realizar",
+    "haz",
+    "puedes decirme",
+    "podrias decirme",
+    "dame",
 )
 
 RESOURCE_TARGET_MARKERS = (
@@ -79,6 +108,7 @@ RESOURCE_MEASUREMENT_MARKERS = (
     "rendimiento",
     "cuanto",
     "cuanta",
+    "actual",
 )
 
 GPU_TARGET_MARKERS = (
@@ -123,6 +153,25 @@ GPU_INVENTORY_REQUESTS = (
     "que grafica tengo",
 )
 
+AFFIRMATIVE_RESPONSE_MARKERS = (
+    "si",
+    "claro",
+    "adelante",
+    "hazlo",
+    "procede",
+    "de acuerdo",
+    "por supuesto",
+)
+
+ASSISTANT_TOOL_OFFER_MARKERS = (
+    "quieres que",
+    "deseas que",
+    "puedo consultar",
+    "puedo utilizar",
+    "puedo comprobar",
+    "te muestre",
+)
+
 
 def _normalize_text(value: str) -> str:
     decomposed = unicodedata.normalize(
@@ -144,6 +193,16 @@ def _contains_any(
     markers: tuple[str, ...],
 ) -> bool:
     return any(marker in text for marker in markers)
+
+def _is_affirmative_response(message: str) -> bool:
+    normalized = _normalize_text(message)
+
+    return any(
+        normalized == marker
+        or normalized.startswith(f"{marker} ")
+        or normalized.startswith(f"{marker},")
+        for marker in AFFIRMATIVE_RESPONSE_MARKERS
+    )
 
 
 def requests_system_gpu(message: str) -> bool:
@@ -209,6 +268,19 @@ def requests_system_status(message: str) -> bool:
 
     return has_target and has_status_context and has_request
 
+def _select_requested_tool(
+    message: str,
+) -> tuple[str, ...]:
+    if requests_system_gpu(message):
+        return (SYSTEM_GPU_TOOL_NAME,)
+
+    if requests_system_resources(message):
+        return (SYSTEM_RESOURCES_TOOL_NAME,)
+
+    if requests_system_status(message):
+        return (SYSTEM_STATUS_TOOL_NAME,)
+
+    return ()
 
 def select_tool_names(
     messages: Sequence[ConversationMessage],
@@ -221,13 +293,40 @@ def select_tool_names(
     if latest_message.role != "user":
         return ()
 
-    if requests_system_gpu(latest_message.content):
-        return (SYSTEM_GPU_TOOL_NAME,)
+    direct_selection = _select_requested_tool(
+        latest_message.content
+    )
 
-    if requests_system_resources(latest_message.content):
-        return (SYSTEM_RESOURCES_TOOL_NAME,)
+    if direct_selection:
+        return direct_selection
 
-    if requests_system_status(latest_message.content):
-        return (SYSTEM_STATUS_TOOL_NAME,)
+    if (
+        len(messages) < 3
+        or not _is_affirmative_response(
+            latest_message.content
+        )
+    ):
+        return ()
 
-    return ()
+    assistant_offer = messages[-2]
+    original_request = messages[-3]
+
+    if (
+        assistant_offer.role != "assistant"
+        or original_request.role != "user"
+    ):
+        return ()
+
+    normalized_offer = _normalize_text(
+        assistant_offer.content
+    )
+
+    if not _contains_any(
+        normalized_offer,
+        ASSISTANT_TOOL_OFFER_MARKERS,
+    ):
+        return ()
+
+    return _select_requested_tool(
+        original_request.content
+    )

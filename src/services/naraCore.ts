@@ -59,6 +59,37 @@ export interface SystemStatusRunResult {
     completed_at: string;
 }
 
+export interface SystemResourcesData {
+    captured_at: string;
+    cpu: {
+        usage_percent: number;
+        physical_cores: number | null;
+        logical_cores: number;
+    };
+    memory: {
+        total_bytes: number;
+        available_bytes: number;
+        used_percent: number;
+    };
+    storage: {
+        path: string;
+        total_bytes: number;
+        free_bytes: number;
+        used_percent: number;
+    };
+}
+
+export interface SystemResourcesRunResult {
+    request_id: string;
+    tool_name: "system.inspect_resources";
+    status: ToolRunStatus;
+    summary: string;
+    data: SystemResourcesData | null;
+    verification: ToolVerification | null;
+    started_at: string;
+    completed_at: string;
+}
+
 export interface ConversationMessagePayload {
     role: "user" | "assistant";
     content: string;
@@ -242,6 +273,53 @@ function isSystemStatusRunResult(
     );
 }
 
+function isSystemResourcesData(
+    value: unknown,
+): value is SystemResourcesData {
+    return (
+        isRecord(value) &&
+        typeof value.captured_at === "string" &&
+        isRecord(value.cpu) &&
+        typeof value.cpu.usage_percent === "number" &&
+        (
+            typeof value.cpu.physical_cores === "number" ||
+            value.cpu.physical_cores === null
+        ) &&
+        typeof value.cpu.logical_cores === "number" &&
+        isRecord(value.memory) &&
+        typeof value.memory.total_bytes === "number" &&
+        typeof value.memory.available_bytes === "number" &&
+        typeof value.memory.used_percent === "number" &&
+        isRecord(value.storage) &&
+        typeof value.storage.path === "string" &&
+        typeof value.storage.total_bytes === "number" &&
+        typeof value.storage.free_bytes === "number" &&
+        typeof value.storage.used_percent === "number"
+    );
+}
+
+function isSystemResourcesRunResult(
+    value: unknown,
+): value is SystemResourcesRunResult {
+    return (
+        isRecord(value) &&
+        typeof value.request_id === "string" &&
+        value.tool_name === "system.inspect_resources" &&
+        isToolRunStatus(value.status) &&
+        typeof value.summary === "string" &&
+        (
+            value.data === null ||
+            isSystemResourcesData(value.data)
+        ) &&
+        (
+            value.verification === null ||
+            isToolVerification(value.verification)
+        ) &&
+        typeof value.started_at === "string" &&
+        typeof value.completed_at === "string"
+    );
+}
+
 async function readError(response: Response): Promise<string> {
     const data: unknown = await response.json().catch(() => null);
 
@@ -348,6 +426,62 @@ Promise<SystemStatusRunResult> {
         ) {
             throw new Error(
                 "El diagnóstico tardó demasiado en responder",
+            );
+        }
+
+        throw error;
+    } finally {
+        window.clearTimeout(timeoutId);
+    }
+}
+
+export async function runSystemResources():
+Promise<SystemResourcesRunResult> {
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(
+        () => controller.abort(),
+        15_000,
+    );
+
+    try {
+        const response = await authenticatedFetch(
+            `${CORE_URL}/tools/run`,
+            {
+                method: "POST",
+                headers: {
+                    Accept: "application/json",
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({
+                    tool_name: "system.inspect_resources",
+                    arguments: {},
+                    requested_by: "user",
+                    created_at: new Date().toISOString(),
+                }),
+                signal: controller.signal,
+            },
+        );
+
+        if (!response.ok) {
+            throw new Error(await readError(response));
+        }
+
+        const data: unknown = await response.json();
+
+        if (!isSystemResourcesRunResult(data)) {
+            throw new Error(
+                "La lectura de recursos no es válida",
+            );
+        }
+
+        return data;
+    } catch (error) {
+        if (
+            error instanceof DOMException &&
+            error.name === "AbortError"
+        ) {
+            throw new Error(
+                "La lectura de recursos tardó demasiado",
             );
         }
 

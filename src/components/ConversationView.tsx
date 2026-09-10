@@ -199,9 +199,12 @@ export function ConversationView({
 
                         <span>
                             {message.toolActivity.tool_name ===
-                            "system.inspect_status"
-                                ? "Estado del sistema"
-                                : "Herramienta supervisada"}
+                                "system.inspect_status"
+                                    ? "Estado del sistema"
+                                    : message.toolActivity.tool_name ===
+                                        "system.inspect_resources"
+                                    ? "Recursos del sistema"
+                                    : "Herramienta supervisada"}
                         </span>
 
                         <strong>

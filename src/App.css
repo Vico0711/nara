@@ -839,6 +839,106 @@ button {
   color: #d38e92;
 }
 
+.system-subsection {
+  margin-top: 42px;
+  padding-top: 34px;
+  border-top: 1px solid #24202e;
+}
+
+.system-subheading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 28px;
+  margin-bottom: 24px;
+}
+
+.system-subheading h2 {
+  margin: 8px 0;
+  font-size: 24px;
+  font-weight: 600;
+}
+
+.system-subheading > div > p:not(.assistant-name) {
+  max-width: 580px;
+  margin: 0;
+  color: #91899c;
+  line-height: 1.65;
+}
+
+.resource-grid {
+  display: grid;
+  grid-template-columns: repeat(
+    auto-fit,
+    minmax(190px, 1fr)
+  );
+  gap: 14px;
+}
+
+.resource-card {
+  min-height: 178px;
+  padding: 18px;
+  border: 1px solid #292331;
+  border-radius: 17px;
+  background:
+    linear-gradient(
+      145deg,
+      rgba(129, 82, 209, 0.07),
+      transparent 60%
+    ),
+    #100d17;
+}
+
+.resource-card-header {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: #ad9cc4;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.resource-card-header svg {
+  color: #cdb8fa;
+}
+
+.resource-value {
+  display: block;
+  margin-top: 23px;
+  color: #eee7f7;
+  font-size: 27px;
+  font-weight: 600;
+}
+
+.resource-meter {
+  height: 5px;
+  margin-top: 13px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #272130;
+}
+
+.resource-meter > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(
+    90deg,
+    #7750b5,
+    #a77de7
+  );
+  transition: width 300ms ease;
+}
+
+.resource-detail {
+  margin: 13px 0 0;
+  color: #777080;
+  font-size: 10px;
+  line-height: 1.5;
+}
+
 @keyframes loading-spin {
   to {
     transform: rotate(360deg);
@@ -901,6 +1001,11 @@ button {
 
   .system-action {
     width: 100%;
+  }
+
+    .system-subheading {
+    flex-direction: column;
+    align-items: stretch;
   }
 }
 

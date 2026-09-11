@@ -8,6 +8,9 @@ SYSTEM_STATUS_TOOL_NAME = "system.inspect_status"
 SYSTEM_RESOURCES_TOOL_NAME = "system.inspect_resources"
 SYSTEM_GPU_TOOL_NAME = "system.inspect_gpu"
 SYSTEM_PROCESSES_TOOL_NAME = "system.inspect_processes"
+SYSTEM_RECENT_ERRORS_TOOL_NAME = (
+    "system.inspect_recent_errors"
+)
 
 SYSTEM_TARGET_MARKERS = (
     "tu estado",
@@ -152,6 +155,30 @@ GPU_INVENTORY_REQUESTS = (
     "que tarjeta grafica tengo",
     "que tarjetas graficas tengo",
     "que grafica tengo",
+)
+
+RECENT_ERROR_TARGET_MARKERS = (
+    "errores internos de nara",
+    "fallos internos de nara",
+    "errores internos",
+    "fallos internos",
+    "errores recientes",
+    "fallos recientes",
+    "registro de errores",
+    "registro de fallos",
+    "auditoria de errores",
+    "auditoria de fallos",
+    "eventos fallidos",
+)
+
+RECENT_ERROR_QUERY_MARKERS = (
+    "hay",
+    "existen",
+    "registraste",
+    "registrados",
+    "registradas",
+    "ocurrieron",
+    "has tenido",
 )
 
 PROCESS_TARGET_MARKERS = (
@@ -301,6 +328,27 @@ def requests_system_resources(message: str) -> bool:
 
     return has_target and has_measurement and has_request
 
+def requests_system_recent_errors(
+    message: str,
+) -> bool:
+    normalized = _normalize_text(message)
+
+    has_target = _contains_any(
+        normalized,
+        RECENT_ERROR_TARGET_MARKERS,
+    )
+    has_request = (
+        _contains_any(
+            normalized,
+            REQUEST_MARKERS,
+        )
+        or _contains_any(
+            normalized,
+            RECENT_ERROR_QUERY_MARKERS,
+        )
+    )
+
+    return has_target and has_request
 
 def requests_system_status(message: str) -> bool:
     normalized = _normalize_text(message)
@@ -323,6 +371,9 @@ def requests_system_status(message: str) -> bool:
 def _select_requested_tool(
     message: str,
 ) -> tuple[str, ...]:
+    if requests_system_recent_errors(message):
+        return (SYSTEM_RECENT_ERRORS_TOOL_NAME,)
+
     if requests_system_gpu(message):
         return (SYSTEM_GPU_TOOL_NAME,)
 

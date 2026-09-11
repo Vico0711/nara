@@ -31,6 +31,9 @@ SYSTEM_RESOURCES_TOOL_NAME = "system.inspect_resources"
 SYSTEM_GPU_TOOL_NAME = "system.inspect_gpu"
 BYTES_PER_GIB = 1024 ** 3
 SYSTEM_PROCESSES_TOOL_NAME = "system.inspect_processes"
+SYSTEM_RECENT_ERRORS_TOOL_NAME = (
+    "system.inspect_recent_errors"
+)
 
 def _build_system_status_reply(
     data: dict[str, Any],
@@ -521,6 +524,127 @@ def _build_system_processes_reply(
 
     return "\n".join(lines)
 
+def _format_audit_timestamp(
+    value: Any,
+) -> str:
+    try:
+        parsed = datetime.fromisoformat(
+            str(value).replace("Z", "+00:00")
+        )
+
+        if (
+            parsed.tzinfo is None
+            or parsed.utcoffset() is None
+        ):
+            return "Hora no disponible"
+
+        return parsed.astimezone(
+            timezone.utc
+        ).strftime("%Y-%m-%d %H:%M:%S UTC")
+    except (TypeError, ValueError):
+        return "Hora no disponible"
+
+
+def _build_system_recent_errors_reply(
+    data: dict[str, Any],
+) -> str:
+    failure_count = data.get("failure_count", 0)
+    events = data.get("events", [])
+    truncated = data.get("truncated") is True
+
+    if (
+        not isinstance(failure_count, int)
+        or isinstance(failure_count, bool)
+    ):
+        failure_count = 0
+
+    if not isinstance(events, list):
+        events = []
+
+    if failure_count == 0:
+        return "\n".join(
+            [
+                (
+                    "No se encontraron fallos internos "
+                    "registrados en la auditoría de NARA "
+                    "durante las últimas 24 horas."
+                ),
+                "",
+                (
+                    "Esto no garantiza que todo el sistema "
+                    "esté libre de errores; únicamente describe "
+                    "los eventos que NARA registró durante "
+                    "ese periodo."
+                ),
+            ]
+        )
+
+    failure_label = (
+        "1 fallo interno"
+        if failure_count == 1
+        else f"{failure_count} fallos internos"
+    )
+
+    lines = [
+        (
+            "La auditoría de NARA registró "
+            f"{failure_label} durante las últimas "
+            "24 horas:"
+        ),
+        "",
+    ]
+
+    for event in events:
+        if not isinstance(event, dict):
+            continue
+
+        occurred_at = _format_audit_timestamp(
+            event.get("occurred_at")
+        )
+        component = str(
+            event.get("component")
+            or "Componente no identificado"
+        )
+        summary = str(
+            event.get("summary")
+            or "Fallo interno sin descripción disponible."
+        )
+
+        lines.extend(
+            [
+                f"• {occurred_at} — {component}",
+                f"  {summary}",
+            ]
+        )
+
+    if truncated:
+        lines.extend(
+            [
+                "",
+                (
+                    f"Se muestran los {len(events)} registros "
+                    f"más recientes de {failure_count}."
+                ),
+            ]
+        )
+
+    lines.extend(
+        [
+            "",
+            (
+                "Estos registros describen eventos pasados "
+                "y no confirman que los problemas continúen "
+                "activos."
+            ),
+            (
+                "Esta consulta solo cubre fallos guardados "
+                "por la auditoría interna de NARA."
+            ),
+        ]
+    )
+
+    return "\n".join(lines)
+
 def _available_ollama_tools(
     tool_names: tuple[str, ...],
 ) -> list[dict]:
@@ -717,6 +841,19 @@ class ConversationOrchestrator:
         if result.tool_name == SYSTEM_PROCESSES_TOOL_NAME:
             return ChatResponse(
                 reply=_build_system_processes_reply(
+                    result.data
+                ),
+                model=first_turn.model,
+                duration_ms=first_turn.duration_ms,
+                tool_activity=activity,
+            )
+
+        if (
+            result.tool_name
+            == SYSTEM_RECENT_ERRORS_TOOL_NAME
+        ):
+            return ChatResponse(
+                reply=_build_system_recent_errors_reply(
                     result.data
                 ),
                 model=first_turn.model,

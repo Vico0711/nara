@@ -1,4 +1,5 @@
 from .contracts import (
+    TOOL_NAME_PATTERN,
     ConfirmationMode,
     ToolAvailability,
     ToolContract,
@@ -500,6 +501,117 @@ tool_registry.register(
                 "components",
                 "processes",
                 "access_denied_count",
+            ],
+            "additionalProperties": False,
+        },
+    )
+)
+tool_registry.register(
+    ToolContract(
+        name="system.inspect_recent_errors",
+        display_name="Consultar fallos internos recientes",
+        description=(
+            "Consulta los fallos registrados por la auditoría "
+            "interna de NARA durante las últimas 24 horas, "
+            "sin exponer detalles sensibles ni modificar "
+            "el equipo."
+        ),
+        version="0.1.0",
+        capability="system",
+        action="inspect_recent_errors",
+        risk_level=ToolRiskLevel.READ_ONLY,
+        confirmation_mode=ConfirmationMode.NEVER,
+        availability=ToolAvailability.AVAILABLE,
+        timeout_seconds=5,
+        input_schema={
+            "type": "object",
+            "properties": {},
+            "additionalProperties": False,
+        },
+        output_schema={
+            "type": "object",
+            "properties": {
+                "captured_at": {
+                    "type": "string",
+                    "minLength": 1,
+                },
+                "window_hours": {
+                    "type": "integer",
+                    "const": 24,
+                },
+                "failure_count": {
+                    "type": "integer",
+                    "minimum": 0,
+                },
+                "returned_count": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 20,
+                },
+                "truncated": {
+                    "type": "boolean",
+                },
+                "events": {
+                    "type": "array",
+                    "maxItems": 20,
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "audit_event_id": {
+                                "type": "integer",
+                                "minimum": 1,
+                            },
+                            "category": {
+                                "enum": [
+                                    "core_unavailable",
+                                    "tool_execution",
+                                    "internal",
+                                ]
+                            },
+                            "component": {
+                                "type": "string",
+                                "minLength": 1,
+                            },
+                            "summary": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 500,
+                            },
+                            "tool_name": {
+                                "anyOf": [
+                                    {
+                                        "type": "string",
+                                        "pattern": (
+                                            TOOL_NAME_PATTERN
+                                        ),
+                                    },
+                                    {"type": "null"},
+                                ]
+                            },
+                            "occurred_at": {
+                                "type": "string",
+                                "minLength": 1,
+                            },
+                        },
+                        "required": [
+                            "audit_event_id",
+                            "category",
+                            "component",
+                            "summary",
+                            "tool_name",
+                            "occurred_at",
+                        ],
+                        "additionalProperties": False,
+                    },
+                },
+            },
+            "required": [
+                "captured_at",
+                "window_hours",
+                "failure_count",
+                "returned_count",
+                "truncated",
+                "events",
             ],
             "additionalProperties": False,
         },

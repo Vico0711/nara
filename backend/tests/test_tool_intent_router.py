@@ -4,6 +4,7 @@ from app.tool_intent_router import (
     SYSTEM_RESOURCES_TOOL_NAME,
     SYSTEM_STATUS_TOOL_NAME,
     SYSTEM_PROCESSES_TOOL_NAME,
+    SYSTEM_RECENT_ERRORS_TOOL_NAME,
     select_tool_names,
 )
 
@@ -303,3 +304,79 @@ def test_ignores_general_process_explanation() -> None:
     )
 
     assert selected == ()
+
+def test_selects_recent_errors_for_explicit_request() -> None:
+    selected = select_tool_names(
+        build_messages(
+            "Consulta los fallos internos recientes de NARA."
+        )
+    )
+
+    assert selected == (
+        SYSTEM_RECENT_ERRORS_TOOL_NAME,
+    )
+
+
+def test_selects_recent_errors_for_audit_request() -> None:
+    selected = select_tool_names(
+        build_messages(
+            "Muéstrame el registro de errores de "
+            "las últimas 24 horas."
+        )
+    )
+
+    assert selected == (
+        SYSTEM_RECENT_ERRORS_TOOL_NAME,
+    )
+
+
+def test_selects_recent_errors_for_existence_question() -> None:
+    selected = select_tool_names(
+        build_messages(
+            "¿Hay errores internos recientes en NARA?"
+        )
+    )
+
+    assert selected == (
+        SYSTEM_RECENT_ERRORS_TOOL_NAME,
+    )
+
+
+def test_ignores_general_error_explanation() -> None:
+    selected = select_tool_names(
+        build_messages(
+            "Explícame qué son los errores internos "
+            "de un programa."
+        )
+    )
+
+    assert selected == ()
+
+
+def test_selects_recent_errors_after_confirmation() -> None:
+    messages = [
+        ConversationMessage(
+            role="user",
+            content=(
+                "Quiero saber si hay errores internos "
+                "recientes en NARA."
+            ),
+        ),
+        ConversationMessage(
+            role="assistant",
+            content=(
+                "Puedo consultar la auditoría local. "
+                "¿Quieres que lo haga?"
+            ),
+        ),
+        ConversationMessage(
+            role="user",
+            content="Sí, por favor.",
+        ),
+    ]
+
+    selected = select_tool_names(messages)
+
+    assert selected == (
+        SYSTEM_RECENT_ERRORS_TOOL_NAME,
+    )

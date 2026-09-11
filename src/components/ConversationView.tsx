@@ -39,6 +39,9 @@ function getToolDisplayName(toolName: string): string {
         case "system.inspect_processes":
             return "Procesos de NARA";
 
+        case "system.inspect_recent_errors":
+            return "Fallos internos";
+
         default:
             return "Herramienta supervisada";
     }

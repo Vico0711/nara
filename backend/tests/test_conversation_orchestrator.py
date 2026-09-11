@@ -1,5 +1,5 @@
 import asyncio
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import uuid4
 
@@ -18,6 +18,9 @@ STATUS_TOOL_NAME = "system.inspect_status"
 RESOURCES_TOOL_NAME = "system.inspect_resources"
 GPU_TOOL_NAME = "system.inspect_gpu"
 PROCESSES_TOOL_NAME = "system.inspect_processes"
+RECENT_ERRORS_TOOL_NAME = (
+    "system.inspect_recent_errors"
+)
 
 
 class FakeOllamaClient:
@@ -319,6 +322,74 @@ def build_processes_tool_result() -> ToolRunResult:
             passed=True,
             summary=(
                 "Los procesos relevantes fueron "
+                "verificados."
+            ),
+            evidence={"verified": True},
+        ),
+        started_at=now,
+        completed_at=now,
+    )
+
+def build_recent_errors_tool_result(
+    *,
+    include_failures: bool = False,
+) -> ToolRunResult:
+    now = datetime.now(timezone.utc)
+
+    events = (
+        [
+            {
+                "audit_event_id": 12,
+                "category": "core_unavailable",
+                "component": (
+                    "Supervisor independiente"
+                ),
+                "summary": (
+                    "El supervisor detectó que el núcleo "
+                    "local no estaba disponible."
+                ),
+                "tool_name": None,
+                "occurred_at": (
+                    now - timedelta(minutes=2)
+                ).isoformat(),
+            },
+            {
+                "audit_event_id": 11,
+                "category": "tool_execution",
+                "component": (
+                    "Ejecución de herramientas"
+                ),
+                "summary": (
+                    "La herramienta system.inspect_gpu "
+                    "terminó con un fallo."
+                ),
+                "tool_name": "system.inspect_gpu",
+                "occurred_at": (
+                    now - timedelta(minutes=5)
+                ).isoformat(),
+            },
+        ]
+        if include_failures
+        else []
+    )
+
+    return ToolRunResult(
+        request_id=uuid4(),
+        tool_name=RECENT_ERRORS_TOOL_NAME,
+        status=ToolRunStatus.SUCCESS,
+        summary="La herramienta terminó correctamente.",
+        data={
+            "captured_at": now.isoformat(),
+            "window_hours": 24,
+            "failure_count": len(events),
+            "returned_count": len(events),
+            "truncated": False,
+            "events": events,
+        },
+        verification=VerificationResult(
+            passed=True,
+            summary=(
+                "Los fallos internos recientes fueron "
                 "verificados."
             ),
             evidence={"verified": True},
@@ -838,5 +909,119 @@ def test_system_status_reports_unavailable_component() -> None:
     assert (
         "Uno o más de los componentes comprobados "
         "no están disponibles."
+        in reply
+    )
+
+def test_returns_deterministic_empty_recent_errors(
+    monkeypatch,
+) -> None:
+    tool_call = OllamaToolCall(
+        name=RECENT_ERRORS_TOOL_NAME,
+        arguments={},
+    )
+
+    fake_ollama = FakeOllamaClient(
+        [
+            build_turn(
+                content="",
+                duration_ms=5,
+                tool_calls=(tool_call,),
+            )
+        ]
+    )
+    fake_runtime = FakeToolRuntime(
+        build_recent_errors_tool_result()
+    )
+
+    monkeypatch.setattr(
+        orchestrator_module,
+        "ollama_client",
+        fake_ollama,
+    )
+    monkeypatch.setattr(
+        orchestrator_module,
+        "tool_runtime",
+        fake_runtime,
+    )
+
+    result = asyncio.run(
+        ConversationOrchestrator().chat(
+            build_message(
+                "Consulta los fallos internos "
+                "recientes de NARA."
+            )
+        )
+    )
+
+    assert (
+        "No se encontraron fallos internos "
+        "registrados"
+        in result.reply
+    )
+    assert (
+        "Esto no garantiza que todo el sistema "
+        "esté libre de errores"
+        in result.reply
+    )
+    assert result.duration_ms == 5
+    assert result.tool_activity is not None
+    assert result.tool_activity.status == "success"
+    assert result.tool_activity.verified is True
+    assert len(fake_runtime.proposals) == 1
+    assert (
+        fake_runtime.proposals[0].tool_name
+        == RECENT_ERRORS_TOOL_NAME
+    )
+    assert len(fake_ollama.calls) == 1
+
+
+def test_recent_errors_reply_presents_safe_events() -> None:
+    result = build_recent_errors_tool_result(
+        include_failures=True
+    )
+
+    assert result.data is not None
+
+    reply = (
+        orchestrator_module
+        ._build_system_recent_errors_reply(
+            result.data
+        )
+    )
+
+    assert "2 fallos internos" in reply
+    assert "Supervisor independiente" in reply
+    assert (
+        "El supervisor detectó que el núcleo local "
+        "no estaba disponible."
+        in reply
+    )
+    assert "Ejecución de herramientas" in reply
+    assert "system.inspect_gpu" in reply
+    assert "eventos pasados" in reply
+    assert "no confirman" in reply
+    assert "audit_event_id" not in reply
+
+
+def test_recent_errors_reply_reports_truncation() -> None:
+    result = build_recent_errors_tool_result(
+        include_failures=True
+    )
+
+    assert result.data is not None
+
+    result.data["failure_count"] = 25
+    result.data["truncated"] = True
+
+    reply = (
+        orchestrator_module
+        ._build_system_recent_errors_reply(
+            result.data
+        )
+    )
+
+    assert (
+        "Se muestran los 2 registros más recientes "
+        "de 25."
         in reply
     )

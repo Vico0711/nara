@@ -152,6 +152,94 @@ def record_audit_event(
             ),
         )
 
+def get_recent_audit_failures(
+    since: datetime,
+    *,
+    limit: int = 20,
+) -> tuple[int, list[dict[str, Any]]]:
+    if since.tzinfo is None or since.utcoffset() is None:
+        raise ValueError(
+            "La fecha inicial debe incluir zona horaria."
+        )
+
+    if (
+        isinstance(limit, bool)
+        or not isinstance(limit, int)
+        or not 1 <= limit <= 100
+    ):
+        raise ValueError(
+            "El límite debe ser un entero entre 1 y 100."
+        )
+
+    normalized_since = (
+        since.astimezone(timezone.utc).isoformat()
+    )
+
+    with database_connection() as connection:
+        total_row = connection.execute(
+            """
+            SELECT COUNT(*) AS total
+            FROM audit_events
+            WHERE outcome = 'failure'
+              AND created_at >= ?
+            """,
+            (normalized_since,),
+        ).fetchone()
+
+        rows = connection.execute(
+            """
+            SELECT
+                id,
+                event_type,
+                outcome,
+                source,
+                details_json,
+                created_at
+            FROM audit_events
+            WHERE outcome = 'failure'
+              AND created_at >= ?
+            ORDER BY created_at DESC, id DESC
+            LIMIT ?
+            """,
+            (
+                normalized_since,
+                limit,
+            ),
+        ).fetchall()
+
+    total = (
+        int(total_row["total"])
+        if total_row is not None
+        else 0
+    )
+
+    events: list[dict[str, Any]] = []
+
+    for row in rows:
+        details: dict[str, Any] = {}
+        raw_details = row["details_json"]
+
+        if raw_details:
+            try:
+                decoded_details = json.loads(raw_details)
+            except (json.JSONDecodeError, TypeError):
+                decoded_details = {}
+
+            if isinstance(decoded_details, dict):
+                details = decoded_details
+
+        events.append(
+            {
+                "id": int(row["id"]),
+                "event_type": str(row["event_type"]),
+                "outcome": str(row["outcome"]),
+                "source": str(row["source"]),
+                "details": details,
+                "created_at": str(row["created_at"]),
+            }
+        )
+
+    return total, events
 
 def get_database_status() -> tuple[int, int]:
     with database_connection() as connection:

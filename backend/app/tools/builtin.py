@@ -10,6 +10,10 @@ from .system_processes import (
     execute_system_processes,
     verify_system_processes,
 )
+from .system_recent_errors import (
+    execute_system_recent_errors,
+    verify_system_recent_errors,
+)
 from .system_resources import (
     execute_system_resources,
     verify_system_resources,
@@ -24,6 +28,9 @@ SYSTEM_STATUS_TOOL_NAME = "system.inspect_status"
 SYSTEM_RESOURCES_TOOL_NAME = "system.inspect_resources"
 SYSTEM_GPU_TOOL_NAME = "system.inspect_gpu"
 SYSTEM_PROCESSES_TOOL_NAME = "system.inspect_processes"
+SYSTEM_RECENT_ERRORS_TOOL_NAME = (
+    "system.inspect_recent_errors"
+)
 
 
 def register_builtin_tools() -> None:
@@ -89,4 +96,20 @@ def register_builtin_tools() -> None:
         tool_verifier_registry.register(
             SYSTEM_PROCESSES_TOOL_NAME,
             verify_system_processes,
+        )
+
+    if tool_executor_registry.get(
+        SYSTEM_RECENT_ERRORS_TOOL_NAME
+    ) is None:
+        tool_executor_registry.register(
+            SYSTEM_RECENT_ERRORS_TOOL_NAME,
+            execute_system_recent_errors,
+        )
+
+    if tool_verifier_registry.get(
+        SYSTEM_RECENT_ERRORS_TOOL_NAME
+    ) is None:
+        tool_verifier_registry.register(
+            SYSTEM_RECENT_ERRORS_TOOL_NAME,
+            verify_system_recent_errors,
         )

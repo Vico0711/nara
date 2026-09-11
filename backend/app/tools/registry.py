@@ -617,3 +617,101 @@ tool_registry.register(
         },
     )
 )
+tool_registry.register(
+    ToolContract(
+        name="system.inspect_diagnostics",
+        display_name="Ejecutar autoanálisis del sistema",
+        description=(
+            "Ejecuta un diagnóstico compuesto de los "
+            "componentes, recursos, GPU, procesos relacionados "
+            "con NARA y fallos internos auditados. Puede "
+            "entregar un resultado parcial si alguna "
+            "comprobación no puede completarse."
+        ),
+        version="0.1.0",
+        capability="system",
+        action="inspect_diagnostics",
+        risk_level=ToolRiskLevel.READ_ONLY,
+        confirmation_mode=ConfirmationMode.NEVER,
+        availability=ToolAvailability.AVAILABLE,
+        timeout_seconds=45,
+        input_schema={
+            "type": "object",
+            "properties": {},
+            "additionalProperties": False,
+        },
+        output_schema={
+            "type": "object",
+            "properties": {
+                "captured_at": {
+                    "type": "string",
+                    "minLength": 1,
+                },
+                "complete": {
+                    "type": "boolean",
+                },
+                "check_count": {
+                    "type": "integer",
+                    "const": 5,
+                },
+                "successful_check_count": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 5,
+                },
+                "checks": {
+                    "type": "array",
+                    "minItems": 5,
+                    "maxItems": 5,
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "name": {
+                                "enum": [
+                                    "status",
+                                    "resources",
+                                    "gpu",
+                                    "processes",
+                                    "recent_errors",
+                                ]
+                            },
+                            "status": {
+                                "enum": [
+                                    "success",
+                                    "execution_failed",
+                                    "verification_failed",
+                                ]
+                            },
+                            "summary": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 500,
+                            },
+                            "data": {
+                                "anyOf": [
+                                    {"type": "object"},
+                                    {"type": "null"},
+                                ]
+                            },
+                        },
+                        "required": [
+                            "name",
+                            "status",
+                            "summary",
+                            "data",
+                        ],
+                        "additionalProperties": False,
+                    },
+                },
+            },
+            "required": [
+                "captured_at",
+                "complete",
+                "check_count",
+                "successful_check_count",
+                "checks",
+            ],
+            "additionalProperties": False,
+        },
+    )
+)

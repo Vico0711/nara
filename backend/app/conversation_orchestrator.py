@@ -34,6 +34,19 @@ SYSTEM_PROCESSES_TOOL_NAME = "system.inspect_processes"
 SYSTEM_RECENT_ERRORS_TOOL_NAME = (
     "system.inspect_recent_errors"
 )
+SYSTEM_DIAGNOSTICS_TOOL_NAME = (
+    "system.inspect_diagnostics"
+)
+
+DIAGNOSTIC_CHECK_NAMES = {
+    "status": "Componentes básicos",
+    "resources": "Recursos",
+    "gpu": "Procesadores gráficos",
+    "processes": "Procesos de NARA",
+    "recent_errors": "Fallos internos",
+}
+
+HIGH_USAGE_PERCENT = 90.0
 
 def _build_system_status_reply(
     data: dict[str, Any],
@@ -645,6 +658,400 @@ def _build_system_recent_errors_reply(
 
     return "\n".join(lines)
 
+def _numeric_percentage(
+    value: Any,
+) -> float | None:
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+    ):
+        return None
+
+    return float(value)
+
+
+def _successful_diagnostic_data(
+    checks: dict[str, dict[str, Any]],
+    name: str,
+) -> dict[str, Any] | None:
+    check = checks.get(name)
+
+    if (
+        not isinstance(check, dict)
+        or check.get("status") != "success"
+        or not isinstance(check.get("data"), dict)
+    ):
+        return None
+
+    return check["data"]
+
+
+def _build_system_diagnostics_reply(
+    data: dict[str, Any],
+) -> str:
+    checks_value = data.get("checks", [])
+
+    checks = {
+        str(check.get("name")): check
+        for check in checks_value
+        if isinstance(check, dict)
+    }
+
+    check_count = data.get("check_count", len(checks))
+    successful_count = data.get(
+        "successful_check_count",
+        0,
+    )
+    complete = data.get("complete") is True
+
+    lines = [
+        "Autoanálisis verificado de NARA:",
+        "",
+        (
+            f"• Cobertura: {successful_count} de "
+            f"{check_count} comprobaciones completadas."
+        ),
+    ]
+    attention_items: list[str] = []
+
+    incomplete_names = [
+        DIAGNOSTIC_CHECK_NAMES.get(
+            name,
+            name,
+        )
+        for name, check in checks.items()
+        if check.get("status") != "success"
+    ]
+
+    if not complete:
+        if incomplete_names:
+            attention_items.append(
+                "No se completaron: "
+                + ", ".join(incomplete_names)
+                + "."
+            )
+        else:
+            attention_items.append(
+                "El autoanálisis quedó incompleto."
+            )
+
+    status_data = _successful_diagnostic_data(
+        checks,
+        "status",
+    )
+
+    if status_data is not None:
+        component_definitions = (
+            ("Núcleo local", "core_online"),
+            ("Ollama", "ollama_online"),
+            ("SQLite", "database_online"),
+        )
+        component_states: list[str] = []
+
+        for display_name, key in component_definitions:
+            available = status_data.get(key) is True
+            state = (
+                "disponible"
+                if available
+                else "no disponible"
+            )
+
+            component_states.append(
+                f"{display_name} {state}"
+            )
+
+            if not available:
+                attention_items.append(
+                    f"{display_name} no respondió "
+                    "durante la comprobación."
+                )
+
+        lines.append(
+            "• Componentes: "
+            + "; ".join(component_states)
+            + "."
+        )
+    else:
+        lines.append(
+            "• Componentes: comprobación no disponible."
+        )
+
+    resources_data = _successful_diagnostic_data(
+        checks,
+        "resources",
+    )
+
+    if resources_data is not None:
+        cpu = resources_data.get("cpu", {})
+        memory = resources_data.get("memory", {})
+        storage = resources_data.get("storage", {})
+
+        cpu_usage = _numeric_percentage(
+            cpu.get("usage_percent")
+        )
+        memory_usage = _numeric_percentage(
+            memory.get("used_percent")
+        )
+        storage_usage = _numeric_percentage(
+            storage.get("used_percent")
+        )
+        storage_path = str(
+            storage.get("path")
+            or "unidad principal"
+        )
+
+        storage_text = (
+            _format_decimal(storage_usage)
+            if storage_usage is not None
+            else "0,0"
+        )
+
+        lines.append(
+            "• Recursos: CPU "
+            f"{_format_decimal(cpu_usage or 0)} %; "
+            "RAM "
+            f"{_format_decimal(memory_usage or 0)} %; "
+            f"almacenamiento {storage_text} % "
+            f"en {storage_path}."
+        )
+
+        resource_observations = (
+            ("CPU", cpu_usage),
+            ("RAM", memory_usage),
+            ("Almacenamiento", storage_usage),
+        )
+
+        for resource_name, usage in resource_observations:
+            if (
+                usage is not None
+                and usage >= HIGH_USAGE_PERCENT
+            ):
+                attention_items.append(
+                    f"{resource_name} mostró una lectura "
+                    f"puntual elevada: "
+                    f"{_format_decimal(usage)} %."
+                )
+    else:
+        lines.append(
+            "• Recursos: comprobación no disponible."
+        )
+
+    gpu_data = _successful_diagnostic_data(
+        checks,
+        "gpu",
+    )
+
+    if gpu_data is not None:
+        adapters = gpu_data.get("adapters", [])
+        adapter_names = [
+            str(adapter.get("name"))
+            for adapter in adapters
+            if (
+                isinstance(adapter, dict)
+                and adapter.get("name")
+            )
+        ]
+
+        lines.append(
+            "• GPU detectadas: "
+            + (
+                ", ".join(adapter_names)
+                if adapter_names
+                else "ninguna informada"
+            )
+            + "."
+        )
+
+        nvidia_smi = gpu_data.get(
+            "nvidia_smi",
+            {},
+        )
+        nvidia_gpus = nvidia_smi.get(
+            "gpus",
+            [],
+        )
+
+        if (
+            nvidia_smi.get("status") == "success"
+            and nvidia_gpus
+        ):
+            for gpu in nvidia_gpus:
+                if not isinstance(gpu, dict):
+                    continue
+
+                gpu_name = str(
+                    gpu.get("name")
+                    or "GPU"
+                )
+                gpu_usage = _format_optional_decimal(
+                    gpu.get("utilization_percent"),
+                    "%",
+                )
+                gpu_temperature = (
+                    _format_optional_decimal(
+                        gpu.get("temperature_c"),
+                        "°C",
+                    )
+                )
+                gpu_memory_used = (
+                    _format_optional_integer(
+                        gpu.get("memory_used_mib"),
+                        "MiB",
+                    )
+                )
+                gpu_power = _format_optional_decimal(
+                    gpu.get("power_draw_w"),
+                    "W",
+                )
+
+                lines.append(
+                    f"  {gpu_name}: "
+                    f"uso {gpu_usage}; "
+                    f"temperatura {gpu_temperature}; "
+                    f"VRAM {gpu_memory_used} usada; "
+                    f"consumo actual {gpu_power}."
+                )
+        else:
+            lines.append(
+                "  Las métricas dinámicas de NVIDIA "
+                "no estuvieron disponibles."
+            )
+    else:
+        lines.append(
+            "• GPU: comprobación no disponible."
+        )
+
+    processes_data = _successful_diagnostic_data(
+        checks,
+        "processes",
+    )
+
+    if processes_data is not None:
+        process_states: list[str] = []
+
+        for component in processes_data.get(
+            "components",
+            [],
+        ):
+            if not isinstance(component, dict):
+                continue
+
+            display_name = str(
+                component.get("display_name")
+                or "Componente"
+            )
+
+            if component.get("running") is True:
+                instance_count_text = (
+                    _format_instance_count(
+                        component.get(
+                            "instance_count"
+                        )
+                    )
+                )
+                state = (
+                    "en ejecución "
+                    f"({instance_count_text})"
+                )
+            else:
+                state = "no detectado"
+
+            process_states.append(
+                f"{display_name} {state}"
+            )
+
+        lines.append(
+            "• Procesos de NARA: "
+            + (
+                "; ".join(process_states)
+                if process_states
+                else "sin resumen disponible"
+            )
+            + "."
+        )
+    else:
+        lines.append(
+            "• Procesos de NARA: comprobación "
+            "no disponible."
+        )
+
+    errors_data = _successful_diagnostic_data(
+        checks,
+        "recent_errors",
+    )
+
+    if errors_data is not None:
+        failure_count = errors_data.get(
+            "failure_count",
+            0,
+        )
+
+        if (
+            isinstance(failure_count, int)
+            and not isinstance(failure_count, bool)
+            and failure_count > 0
+        ):
+            label = (
+                "1 fallo auditado"
+                if failure_count == 1
+                else f"{failure_count} fallos auditados"
+            )
+            lines.append(
+                f"• Auditoría: {label} durante "
+                "las últimas 24 horas."
+            )
+            attention_items.append(
+                f"La auditoría contiene {label}; "
+                "son registros históricos y podrían "
+                "no seguir activos."
+            )
+        else:
+            lines.append(
+                "• Auditoría: no se registraron fallos "
+                "durante las últimas 24 horas."
+            )
+    else:
+        lines.append(
+            "• Auditoría: comprobación no disponible."
+        )
+
+    lines.extend(
+        [
+            "",
+            "Conclusión limitada:",
+        ]
+    )
+
+    if attention_items:
+        lines.extend(
+            f"• {item}"
+            for item in attention_items
+        )
+    else:
+        lines.append(
+            "• No se identificaron puntos de atención "
+            "dentro del alcance de estas cinco "
+            "comprobaciones."
+        )
+
+    lines.extend(
+        [
+            "",
+            (
+                "Las métricas son lecturas puntuales. "
+                "Un proceso no detectado no implica por sí "
+                "solo una avería."
+            ),
+            (
+                "Este autoanálisis no demuestra que todas "
+                "las funciones o el hardware estén libres "
+                "de errores."
+            ),
+        ]
+    )
+
+    return "\n".join(lines)
+
 def _available_ollama_tools(
     tool_names: tuple[str, ...],
 ) -> list[dict]:
@@ -854,6 +1261,16 @@ class ConversationOrchestrator:
         ):
             return ChatResponse(
                 reply=_build_system_recent_errors_reply(
+                    result.data
+                ),
+                model=first_turn.model,
+                duration_ms=first_turn.duration_ms,
+                tool_activity=activity,
+            )
+
+        if result.tool_name == SYSTEM_DIAGNOSTICS_TOOL_NAME:
+            return ChatResponse(
+                reply=_build_system_diagnostics_reply(
                     result.data
                 ),
                 model=first_turn.model,

@@ -42,6 +42,9 @@ function getToolDisplayName(toolName: string): string {
         case "system.inspect_recent_errors":
             return "Fallos internos";
 
+        case "system.inspect_diagnostics":
+            return "Autoanálisis del sistema";
+
         default:
             return "Herramienta supervisada";
     }

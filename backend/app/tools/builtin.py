@@ -22,6 +22,10 @@ from .system_status import (
     execute_system_status,
     verify_system_status,
 )
+from .system_diagnostics import (
+    execute_system_diagnostics,
+    verify_system_diagnostics,
+)
 
 
 SYSTEM_STATUS_TOOL_NAME = "system.inspect_status"
@@ -30,6 +34,9 @@ SYSTEM_GPU_TOOL_NAME = "system.inspect_gpu"
 SYSTEM_PROCESSES_TOOL_NAME = "system.inspect_processes"
 SYSTEM_RECENT_ERRORS_TOOL_NAME = (
     "system.inspect_recent_errors"
+)
+SYSTEM_DIAGNOSTICS_TOOL_NAME = (
+    "system.inspect_diagnostics"
 )
 
 
@@ -112,4 +119,20 @@ def register_builtin_tools() -> None:
         tool_verifier_registry.register(
             SYSTEM_RECENT_ERRORS_TOOL_NAME,
             verify_system_recent_errors,
+        )
+
+    if tool_executor_registry.get(
+        SYSTEM_DIAGNOSTICS_TOOL_NAME
+    ) is None:
+        tool_executor_registry.register(
+            SYSTEM_DIAGNOSTICS_TOOL_NAME,
+            execute_system_diagnostics,
+        )
+
+    if tool_verifier_registry.get(
+        SYSTEM_DIAGNOSTICS_TOOL_NAME
+    ) is None:
+        tool_verifier_registry.register(
+            SYSTEM_DIAGNOSTICS_TOOL_NAME,
+            verify_system_diagnostics,
         )

@@ -11,6 +11,9 @@ SYSTEM_PROCESSES_TOOL_NAME = "system.inspect_processes"
 SYSTEM_RECENT_ERRORS_TOOL_NAME = (
     "system.inspect_recent_errors"
 )
+SYSTEM_DIAGNOSTICS_TOOL_NAME = (
+    "system.inspect_diagnostics"
+)
 
 SYSTEM_TARGET_MARKERS = (
     "tu estado",
@@ -209,6 +212,26 @@ PROCESS_STATE_MARKERS = (
     "estado",
 )
 
+DIAGNOSTIC_TARGET_MARKERS = (
+    "autoanalisis",
+    "autodiagnostico",
+    "diagnostico completo",
+    "revision completa del sistema",
+    "comprobacion completa del sistema",
+    "analisis completo del sistema",
+    "verifica que todo funcione",
+    "verifica que todo este funcionando",
+    "comprueba que todo funcione",
+    "comprueba que todo este funcionando",
+    "revisa que todo funcione",
+    "revisa que todo este funcionando",
+)
+
+DIAGNOSTIC_REQUEST_MARKERS = (
+    "puedes hacer",
+    "podrias hacer",
+)
+
 AFFIRMATIVE_RESPONSE_MARKERS = (
     "si",
     "claro",
@@ -259,6 +282,28 @@ def _is_affirmative_response(message: str) -> bool:
         or normalized.startswith(f"{marker},")
         for marker in AFFIRMATIVE_RESPONSE_MARKERS
     )
+
+def requests_system_diagnostics(
+    message: str,
+) -> bool:
+    normalized = _normalize_text(message)
+
+    has_target = _contains_any(
+        normalized,
+        DIAGNOSTIC_TARGET_MARKERS,
+    )
+    has_request = (
+        _contains_any(
+            normalized,
+            REQUEST_MARKERS,
+        )
+        or _contains_any(
+            normalized,
+            DIAGNOSTIC_REQUEST_MARKERS,
+        )
+    )
+
+    return has_target and has_request
 
 def requests_system_processes(
     message: str,
@@ -371,6 +416,9 @@ def requests_system_status(message: str) -> bool:
 def _select_requested_tool(
     message: str,
 ) -> tuple[str, ...]:
+    if requests_system_diagnostics(message):
+        return (SYSTEM_DIAGNOSTICS_TOOL_NAME,)
+
     if requests_system_recent_errors(message):
         return (SYSTEM_RECENT_ERRORS_TOOL_NAME,)
 

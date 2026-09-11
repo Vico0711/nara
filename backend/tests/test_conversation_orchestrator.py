@@ -21,7 +21,9 @@ PROCESSES_TOOL_NAME = "system.inspect_processes"
 RECENT_ERRORS_TOOL_NAME = (
     "system.inspect_recent_errors"
 )
-
+DIAGNOSTICS_TOOL_NAME = (
+    "system.inspect_diagnostics"
+)
 
 class FakeOllamaClient:
     def __init__(
@@ -1023,5 +1025,183 @@ def test_recent_errors_reply_reports_truncation() -> None:
     assert (
         "Se muestran los 2 registros más recientes "
         "de 25."
+        in reply
+    )
+
+def build_diagnostics_tool_result() -> ToolRunResult:
+    now = datetime.now(timezone.utc)
+
+    component_results = (
+        ("status", build_status_tool_result()),
+        ("resources", build_resources_tool_result()),
+        ("gpu", build_gpu_tool_result()),
+        ("processes", build_processes_tool_result()),
+        (
+            "recent_errors",
+            build_recent_errors_tool_result(),
+        ),
+    )
+
+    checks = []
+
+    for name, result in component_results:
+        assert result.data is not None
+        assert result.verification is not None
+
+        checks.append(
+            {
+                "name": name,
+                "status": "success",
+                "summary": result.verification.summary,
+                "data": result.data,
+            }
+        )
+
+    return ToolRunResult(
+        request_id=uuid4(),
+        tool_name=DIAGNOSTICS_TOOL_NAME,
+        status=ToolRunStatus.SUCCESS,
+        summary="La herramienta terminó correctamente.",
+        data={
+            "captured_at": now.isoformat(),
+            "complete": True,
+            "check_count": 5,
+            "successful_check_count": 5,
+            "checks": checks,
+        },
+        verification=VerificationResult(
+            passed=True,
+            summary=(
+                "El autoanálisis completo fue verificado."
+            ),
+            evidence={"verified": True},
+        ),
+        started_at=now,
+        completed_at=now,
+    )
+
+def test_returns_deterministic_system_diagnostics(
+    monkeypatch,
+) -> None:
+    tool_call = OllamaToolCall(
+        name=DIAGNOSTICS_TOOL_NAME,
+        arguments={},
+    )
+    fake_ollama = FakeOllamaClient(
+        [
+            build_turn(
+                content="",
+                duration_ms=5,
+                tool_calls=(tool_call,),
+            )
+        ]
+    )
+    fake_runtime = FakeToolRuntime(
+        build_diagnostics_tool_result()
+    )
+
+    monkeypatch.setattr(
+        orchestrator_module,
+        "ollama_client",
+        fake_ollama,
+    )
+    monkeypatch.setattr(
+        orchestrator_module,
+        "tool_runtime",
+        fake_runtime,
+    )
+
+    result = asyncio.run(
+        ConversationOrchestrator().chat(
+            build_message(
+                "Realiza un autoanálisis completo de NARA."
+            )
+        )
+    )
+
+    assert "NVIDIA NVIDIA" not in result.reply
+    assert "5 de 5 comprobaciones" in result.reply
+    assert "Núcleo local disponible" in result.reply
+    assert "CPU 24,5 %" in result.reply
+    assert "AMD Radeon(TM) Graphics" in result.reply
+    assert "Núcleo local en ejecución" in result.reply
+    assert (
+        "no se registraron fallos"
+        in result.reply
+    )
+    assert (
+        "No se identificaron puntos de atención"
+        in result.reply
+    )
+    assert (
+        "no demuestra que todas las funciones"
+        in result.reply
+    )
+    assert result.tool_activity is not None
+    assert result.tool_activity.verified is True
+    assert len(fake_ollama.calls) == 1
+
+
+def test_diagnostics_reports_attention_items() -> None:
+    result = build_diagnostics_tool_result()
+
+    assert result.data is not None
+
+    checks = {
+        check["name"]: check
+        for check in result.data["checks"]
+    }
+
+    checks["resources"]["data"]["memory"][
+        "used_percent"
+    ] = 92.1
+
+    recent_errors = build_recent_errors_tool_result(
+        include_failures=True
+    )
+    assert recent_errors.data is not None
+    checks["recent_errors"]["data"] = (
+        recent_errors.data
+    )
+
+    reply = (
+        orchestrator_module
+        ._build_system_diagnostics_reply(
+            result.data
+        )
+    )
+
+    assert "RAM mostró una lectura puntual elevada" in reply
+    assert "92,1 %" in reply
+    assert "2 fallos auditados" in reply
+    assert "registros históricos" in reply
+
+
+def test_diagnostics_reports_partial_result() -> None:
+    result = build_diagnostics_tool_result()
+
+    assert result.data is not None
+
+    gpu_check = next(
+        check
+        for check in result.data["checks"]
+        if check["name"] == "gpu"
+    )
+    gpu_check["status"] = "execution_failed"
+    gpu_check["data"] = None
+    result.data["complete"] = False
+    result.data["successful_check_count"] = 4
+
+    reply = (
+        orchestrator_module
+        ._build_system_diagnostics_reply(
+            result.data
+        )
+    )
+
+    assert "4 de 5 comprobaciones" in reply
+    assert "GPU: comprobación no disponible" in reply
+    assert (
+        "No se completaron: Procesadores gráficos."
         in reply
     )

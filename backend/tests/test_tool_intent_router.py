@@ -5,6 +5,7 @@ from app.tool_intent_router import (
     SYSTEM_STATUS_TOOL_NAME,
     SYSTEM_PROCESSES_TOOL_NAME,
     SYSTEM_RECENT_ERRORS_TOOL_NAME,
+    SYSTEM_DIAGNOSTICS_TOOL_NAME,
     select_tool_names,
 )
 
@@ -224,7 +225,7 @@ def test_selects_status_for_general_system_state() -> None:
     assert selected == (SYSTEM_STATUS_TOOL_NAME,)
 
 
-def test_selects_status_for_self_analysis_request() -> None:
+def test_selects_diagnostics_for_self_analysis_request() -> None:
     selected = select_tool_names(
         build_messages(
             "Realiza un autoanálisis y verifica que todo "
@@ -232,7 +233,9 @@ def test_selects_status_for_self_analysis_request() -> None:
         )
     )
 
-    assert selected == (SYSTEM_STATUS_TOOL_NAME,)
+    assert selected == (
+        SYSTEM_DIAGNOSTICS_TOOL_NAME,
+    )
 
 
 def test_ignores_operating_system_explanation() -> None:
@@ -379,4 +382,61 @@ def test_selects_recent_errors_after_confirmation() -> None:
 
     assert selected == (
         SYSTEM_RECENT_ERRORS_TOOL_NAME,
+    )
+
+def test_selects_complete_system_diagnostics() -> None:
+    selected = select_tool_names(
+        build_messages(
+            "Realiza un autoanálisis completo de NARA."
+        )
+    )
+
+    assert selected == (
+        SYSTEM_DIAGNOSTICS_TOOL_NAME,
+    )
+
+
+def test_selects_diagnostics_for_broad_check() -> None:
+    selected = select_tool_names(
+        build_messages(
+            "Verifica que todo esté funcionando en orden."
+        )
+    )
+
+    assert selected == (
+        SYSTEM_DIAGNOSTICS_TOOL_NAME,
+    )
+
+
+def test_selects_diagnostics_for_polite_question() -> None:
+    selected = select_tool_names(
+        build_messages(
+            "¿Podrías hacer un autodiagnóstico de NARA?"
+        )
+    )
+
+    assert selected == (
+        SYSTEM_DIAGNOSTICS_TOOL_NAME,
+    )
+
+
+def test_ignores_diagnostics_explanation() -> None:
+    selected = select_tool_names(
+        build_messages(
+            "Explícame qué es un autodiagnóstico."
+        )
+    )
+
+    assert selected == ()
+
+
+def test_simple_component_status_remains_specific() -> None:
+    selected = select_tool_names(
+        build_messages(
+            "Consulta el estado actual de tus componentes."
+        )
+    )
+
+    assert selected == (
+        SYSTEM_STATUS_TOOL_NAME,
     )

@@ -391,3 +391,117 @@ tool_registry.register(
         },
     )
 )
+tool_registry.register(
+    ToolContract(
+        name="system.inspect_processes",
+        display_name="Consultar procesos de NARA",
+        description=(
+            "Consulta exclusivamente los procesos relacionados "
+            "con NARA, su núcleo, Ollama y el supervisor "
+            "independiente, sin modificar el equipo."
+        ),
+        version="0.1.0",
+        capability="system",
+        action="inspect_processes",
+        risk_level=ToolRiskLevel.READ_ONLY,
+        confirmation_mode=ConfirmationMode.NEVER,
+        availability=ToolAvailability.AVAILABLE,
+        timeout_seconds=8,
+        input_schema={
+            "type": "object",
+            "properties": {},
+            "additionalProperties": False,
+        },
+        output_schema={
+            "type": "object",
+            "properties": {
+                "captured_at": {
+                    "type": "string",
+                    "minLength": 1,
+                },
+                "components": {
+                    "type": "array",
+                    "minItems": 4,
+                    "maxItems": 4,
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "component": {
+                                "enum": [
+                                    "desktop",
+                                    "core",
+                                    "ollama",
+                                    "watchdog",
+                                ]
+                            },
+                            "display_name": {
+                                "type": "string",
+                                "minLength": 1,
+                            },
+                            "running": {
+                                "type": "boolean",
+                            },
+                            "instance_count": {
+                                "type": "integer",
+                                "minimum": 0,
+                            },
+                        },
+                        "required": [
+                            "component",
+                            "display_name",
+                            "running",
+                            "instance_count",
+                        ],
+                        "additionalProperties": False,
+                    },
+                },
+                "processes": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "component": {
+                                "enum": [
+                                    "desktop",
+                                    "core",
+                                    "ollama",
+                                    "watchdog",
+                                ]
+                            },
+                            "name": {
+                                "type": "string",
+                                "minLength": 1,
+                            },
+                            "pid": {
+                                "type": "integer",
+                                "minimum": 1,
+                            },
+                            "status": {
+                                "type": "string",
+                                "minLength": 1,
+                            },
+                        },
+                        "required": [
+                            "component",
+                            "name",
+                            "pid",
+                            "status",
+                        ],
+                        "additionalProperties": False,
+                    },
+                },
+                "access_denied_count": {
+                    "type": "integer",
+                    "minimum": 0,
+                },
+            },
+            "required": [
+                "captured_at",
+                "components",
+                "processes",
+                "access_denied_count",
+            ],
+            "additionalProperties": False,
+        },
+    )
+)

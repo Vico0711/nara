@@ -12,6 +12,7 @@ AVAILABLE_READ_ONLY_TOOLS = (
     "system.inspect_status",
     "system.inspect_resources",
     "system.inspect_gpu",
+    "system.inspect_processes",
 )
 
 

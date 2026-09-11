@@ -26,16 +26,22 @@ interface ChatMessage {
 }
 
 function getToolDisplayName(toolName: string): string {
-    const displayNames: Record<string, string> = {
-        "system.inspect_status": "Estado del sistema",
-        "system.inspect_resources": "Recursos del sistema",
-        "system.inspect_gpu": "Procesadores gráficos",
-    };
+    switch (toolName) {
+        case "system.inspect_status":
+            return "Estado del sistema";
 
-    return (
-        displayNames[toolName] ??
-        "Herramienta supervisada"
-    );
+        case "system.inspect_resources":
+            return "Recursos del sistema";
+
+        case "system.inspect_gpu":
+            return "Procesadores gráficos";
+
+        case "system.inspect_processes":
+            return "Procesos de NARA";
+
+        default:
+            return "Herramienta supervisada";
+    }
 }
 
 function NaraPresence() {

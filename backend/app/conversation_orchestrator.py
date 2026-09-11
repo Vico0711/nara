@@ -30,6 +30,7 @@ SYSTEM_STATUS_TOOL_NAME = "system.inspect_status"
 SYSTEM_RESOURCES_TOOL_NAME = "system.inspect_resources"
 SYSTEM_GPU_TOOL_NAME = "system.inspect_gpu"
 BYTES_PER_GIB = 1024 ** 3
+SYSTEM_PROCESSES_TOOL_NAME = "system.inspect_processes"
 
 def _build_system_status_reply(
     data: dict[str, Any],
@@ -355,6 +356,171 @@ def _build_system_gpu_reply(
 
     return "\n".join(lines)
 
+def _format_process_status(
+    value: Any,
+) -> str:
+    normalized = str(
+        value or "unknown"
+    ).strip().casefold()
+
+    labels = {
+        "running": "En ejecución",
+        "sleeping": "En espera",
+        "disk-sleep": "En espera de disco",
+        "stopped": "Detenido",
+        "tracing-stop": "Detenido",
+        "zombie": "Finalizando",
+        "dead": "Finalizado",
+        "idle": "Inactivo",
+        "locked": "Bloqueado",
+        "waiting": "En espera",
+        "waking": "Iniciando",
+        "parked": "En espera",
+        "unknown": "Estado no disponible",
+    }
+
+    return labels.get(
+        normalized,
+        f"Estado: {normalized}",
+    )
+
+
+def _format_instance_count(
+    value: Any,
+) -> str:
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, int)
+    ):
+        return "cantidad no disponible"
+
+    if value == 1:
+        return "1 instancia"
+
+    return f"{value} instancias"
+
+
+def _build_system_processes_reply(
+    data: dict[str, Any],
+) -> str:
+    components = data.get("components", [])
+    processes = data.get("processes", [])
+    access_denied_count = data.get(
+        "access_denied_count",
+        0,
+    )
+
+    lines = [
+        "Procesos relevantes de NARA en la captura actual:",
+        "",
+    ]
+
+    display_names: dict[str, str] = {}
+
+    if components:
+        for component in components:
+            component_name = str(
+                component.get("component", "")
+            )
+            display_name = str(
+                component.get("display_name")
+                or component_name
+                or "Componente desconocido"
+            )
+            running = component.get("running") is True
+            instance_count = component.get(
+                "instance_count"
+            )
+
+            display_names[component_name] = display_name
+
+            if running:
+                state = (
+                    "En ejecución "
+                    f"({_format_instance_count(instance_count)})"
+                )
+            else:
+                state = "No detectado"
+
+            lines.append(
+                f"• {display_name}: {state}"
+            )
+    else:
+        lines.append(
+            "No se recibió un resumen de componentes."
+        )
+
+    lines.append("")
+
+    if processes:
+        lines.extend(
+            [
+                "Instancias detectadas:",
+                "",
+            ]
+        )
+
+        for process in processes:
+            component_name = str(
+                process.get("component", "")
+            )
+            display_name = display_names.get(
+                component_name,
+                component_name
+                or "Componente desconocido",
+            )
+            process_name = str(
+                process.get("name")
+                or "Proceso sin nombre"
+            )
+            pid = process.get("pid")
+            status = _format_process_status(
+                process.get("status")
+            )
+
+            lines.append(
+                f"• {display_name}: {process_name} "
+                f"— PID {pid} — {status}"
+            )
+    else:
+        lines.append(
+            "No se detectaron instancias relacionadas "
+            "con NARA."
+        )
+
+    if (
+        isinstance(access_denied_count, int)
+        and not isinstance(access_denied_count, bool)
+        and access_denied_count > 0
+    ):
+        lines.extend(
+            [
+                "",
+                (
+                    "No fue posible clasificar "
+                    f"{access_denied_count} "
+                    "procesos candidatos por restricciones "
+                    "de acceso."
+                ),
+            ]
+        )
+
+    lines.extend(
+        [
+            "",
+            (
+                "La consulta se limitó a procesos relacionados "
+                "con NARA y no inspeccionó procesos personales."
+            ),
+            (
+                "Un componente no detectado no implica por sí "
+                "solo una avería."
+            ),
+        ]
+    )
+
+    return "\n".join(lines)
+
 def _available_ollama_tools(
     tool_names: tuple[str, ...],
 ) -> list[dict]:
@@ -541,6 +707,16 @@ class ConversationOrchestrator:
         if result.tool_name == SYSTEM_GPU_TOOL_NAME:
             return ChatResponse(
                 reply=_build_system_gpu_reply(
+                    result.data
+                ),
+                model=first_turn.model,
+                duration_ms=first_turn.duration_ms,
+                tool_activity=activity,
+            )
+
+        if result.tool_name == SYSTEM_PROCESSES_TOOL_NAME:
+            return ChatResponse(
+                reply=_build_system_processes_reply(
                     result.data
                 ),
                 model=first_turn.model,

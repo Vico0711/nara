@@ -7,6 +7,7 @@ from .schemas import ConversationMessage
 SYSTEM_STATUS_TOOL_NAME = "system.inspect_status"
 SYSTEM_RESOURCES_TOOL_NAME = "system.inspect_resources"
 SYSTEM_GPU_TOOL_NAME = "system.inspect_gpu"
+SYSTEM_PROCESSES_TOOL_NAME = "system.inspect_processes"
 
 SYSTEM_TARGET_MARKERS = (
     "tu estado",
@@ -153,6 +154,34 @@ GPU_INVENTORY_REQUESTS = (
     "que grafica tengo",
 )
 
+PROCESS_TARGET_MARKERS = (
+    "procesos de nara",
+    "procesos relacionados con nara",
+    "procesos relevantes de nara",
+    "proceso de nara",
+    "proceso del nucleo",
+    "proceso de ollama",
+    "proceso del supervisor",
+    "servicios de nara",
+    "supervisor independiente",
+    "watchdog",
+    "uvicorn",
+)
+
+PROCESS_STATE_MARKERS = (
+    "proceso",
+    "procesos",
+    "ejecutandose",
+    "en ejecucion",
+    "corriendo",
+    "activo",
+    "activos",
+    "instancia",
+    "instancias",
+    "pid",
+    "estado",
+)
+
 AFFIRMATIVE_RESPONSE_MARKERS = (
     "si",
     "claro",
@@ -204,6 +233,29 @@ def _is_affirmative_response(message: str) -> bool:
         for marker in AFFIRMATIVE_RESPONSE_MARKERS
     )
 
+def requests_system_processes(
+    message: str,
+) -> bool:
+    normalized = _normalize_text(message)
+
+    has_target = _contains_any(
+        normalized,
+        PROCESS_TARGET_MARKERS,
+    )
+    has_process_context = _contains_any(
+        normalized,
+        PROCESS_STATE_MARKERS,
+    )
+    has_request = _contains_any(
+        normalized,
+        REQUEST_MARKERS,
+    )
+
+    return (
+        has_target
+        and has_process_context
+        and has_request
+    )
 
 def requests_system_gpu(message: str) -> bool:
     normalized = _normalize_text(message)
@@ -273,6 +325,9 @@ def _select_requested_tool(
 ) -> tuple[str, ...]:
     if requests_system_gpu(message):
         return (SYSTEM_GPU_TOOL_NAME,)
+
+    if requests_system_processes(message):
+        return (SYSTEM_PROCESSES_TOOL_NAME,)
 
     if requests_system_resources(message):
         return (SYSTEM_RESOURCES_TOOL_NAME,)

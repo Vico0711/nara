@@ -2,6 +2,14 @@ from .runtime import (
     tool_executor_registry,
     tool_verifier_registry,
 )
+from .system_gpu import (
+    execute_system_gpu,
+    verify_system_gpu,
+)
+from .system_processes import (
+    execute_system_processes,
+    verify_system_processes,
+)
 from .system_resources import (
     execute_system_resources,
     verify_system_resources,
@@ -10,15 +18,12 @@ from .system_status import (
     execute_system_status,
     verify_system_status,
 )
-from .system_gpu import (
-    execute_system_gpu,
-    verify_system_gpu,
-)
 
 
 SYSTEM_STATUS_TOOL_NAME = "system.inspect_status"
 SYSTEM_RESOURCES_TOOL_NAME = "system.inspect_resources"
 SYSTEM_GPU_TOOL_NAME = "system.inspect_gpu"
+SYSTEM_PROCESSES_TOOL_NAME = "system.inspect_processes"
 
 
 def register_builtin_tools() -> None:
@@ -68,4 +73,20 @@ def register_builtin_tools() -> None:
         tool_verifier_registry.register(
             SYSTEM_GPU_TOOL_NAME,
             verify_system_gpu,
+        )
+
+    if tool_executor_registry.get(
+        SYSTEM_PROCESSES_TOOL_NAME
+    ) is None:
+        tool_executor_registry.register(
+            SYSTEM_PROCESSES_TOOL_NAME,
+            execute_system_processes,
+        )
+
+    if tool_verifier_registry.get(
+        SYSTEM_PROCESSES_TOOL_NAME
+    ) is None:
+        tool_verifier_registry.register(
+            SYSTEM_PROCESSES_TOOL_NAME,
+            verify_system_processes,
         )

@@ -3,6 +3,7 @@ from app.tool_intent_router import (
     SYSTEM_GPU_TOOL_NAME,
     SYSTEM_RESOURCES_TOOL_NAME,
     SYSTEM_STATUS_TOOL_NAME,
+    SYSTEM_PROCESSES_TOOL_NAME,
     select_tool_names,
 )
 
@@ -257,6 +258,47 @@ def test_ignores_general_ram_explanation_with_dame() -> None:
         build_messages(
             "Dame una explicación general sobre cómo "
             "funciona la memoria RAM."
+        )
+    )
+
+    assert selected == ()
+
+def test_selects_processes_for_runtime_request() -> None:
+    selected = select_tool_names(
+        build_messages(
+            "Consulta qué procesos relevantes de NARA "
+            "están en ejecución."
+        )
+    )
+
+    assert selected == (SYSTEM_PROCESSES_TOOL_NAME,)
+
+
+def test_selects_processes_for_watchdog_request() -> None:
+    selected = select_tool_names(
+        build_messages(
+            "Comprueba si el watchdog está activo."
+        )
+    )
+
+    assert selected == (SYSTEM_PROCESSES_TOOL_NAME,)
+
+
+def test_selects_processes_for_uvicorn_request() -> None:
+    selected = select_tool_names(
+        build_messages(
+            "NARA, dime el estado del proceso de Uvicorn."
+        )
+    )
+
+    assert selected == (SYSTEM_PROCESSES_TOOL_NAME,)
+
+
+def test_ignores_general_process_explanation() -> None:
+    selected = select_tool_names(
+        build_messages(
+            "Explícame qué es un proceso "
+            "del sistema operativo."
         )
     )
 

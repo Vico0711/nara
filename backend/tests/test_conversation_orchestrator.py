@@ -17,6 +17,7 @@ from app.tools.runtime import (
 STATUS_TOOL_NAME = "system.inspect_status"
 RESOURCES_TOOL_NAME = "system.inspect_resources"
 GPU_TOOL_NAME = "system.inspect_gpu"
+PROCESSES_TOOL_NAME = "system.inspect_processes"
 
 
 class FakeOllamaClient:
@@ -246,6 +247,85 @@ def build_gpu_tool_result(
         completed_at=now,
     )
 
+def build_processes_tool_result() -> ToolRunResult:
+    now = datetime.now(timezone.utc)
+
+    return ToolRunResult(
+        request_id=uuid4(),
+        tool_name=PROCESSES_TOOL_NAME,
+        status=ToolRunStatus.SUCCESS,
+        summary="La herramienta terminó correctamente.",
+        data={
+            "captured_at": now.isoformat(),
+            "components": [
+                {
+                    "component": "desktop",
+                    "display_name": (
+                        "Aplicación de escritorio"
+                    ),
+                    "running": False,
+                    "instance_count": 0,
+                },
+                {
+                    "component": "core",
+                    "display_name": "Núcleo local",
+                    "running": True,
+                    "instance_count": 2,
+                },
+                {
+                    "component": "ollama",
+                    "display_name": "Ollama",
+                    "running": True,
+                    "instance_count": 2,
+                },
+                {
+                    "component": "watchdog",
+                    "display_name": (
+                        "Supervisor independiente"
+                    ),
+                    "running": False,
+                    "instance_count": 0,
+                },
+            ],
+            "processes": [
+                {
+                    "component": "core",
+                    "name": "python.exe",
+                    "pid": 100,
+                    "status": "running",
+                },
+                {
+                    "component": "core",
+                    "name": "python.exe",
+                    "pid": 101,
+                    "status": "running",
+                },
+                {
+                    "component": "ollama",
+                    "name": "ollama app.exe",
+                    "pid": 200,
+                    "status": "running",
+                },
+                {
+                    "component": "ollama",
+                    "name": "ollama.exe",
+                    "pid": 201,
+                    "status": "running",
+                },
+            ],
+            "access_denied_count": 0,
+        },
+        verification=VerificationResult(
+            passed=True,
+            summary=(
+                "Los procesos relevantes fueron "
+                "verificados."
+            ),
+            evidence={"verified": True},
+        ),
+        started_at=now,
+        completed_at=now,
+    )
 
 def build_message(
     content: str,
@@ -522,6 +602,108 @@ def test_returns_deterministic_system_gpu(
     )
     assert len(fake_ollama.calls) == 1
 
+def test_returns_deterministic_system_processes(
+    monkeypatch,
+) -> None:
+    tool_call = OllamaToolCall(
+        name=PROCESSES_TOOL_NAME,
+        arguments={},
+    )
+
+    fake_ollama = FakeOllamaClient(
+        [
+            build_turn(
+                content="",
+                duration_ms=5,
+                tool_calls=(tool_call,),
+            )
+        ]
+    )
+    fake_runtime = FakeToolRuntime(
+        build_processes_tool_result()
+    )
+
+    monkeypatch.setattr(
+        orchestrator_module,
+        "ollama_client",
+        fake_ollama,
+    )
+    monkeypatch.setattr(
+        orchestrator_module,
+        "tool_runtime",
+        fake_runtime,
+    )
+
+    result = asyncio.run(
+        ConversationOrchestrator().chat(
+            build_message(
+                "Consulta qué procesos relevantes de "
+                "NARA están en ejecución."
+            )
+        )
+    )
+
+    assert (
+        "Aplicación de escritorio: No detectado"
+        in result.reply
+    )
+    assert (
+        "Núcleo local: En ejecución (2 instancias)"
+        in result.reply
+    )
+    assert (
+        "Ollama: En ejecución (2 instancias)"
+        in result.reply
+    )
+    assert (
+        "Supervisor independiente: No detectado"
+        in result.reply
+    )
+    assert (
+        "Núcleo local: python.exe "
+        "— PID 100 — En ejecución"
+        in result.reply
+    )
+    assert (
+        "La consulta se limitó a procesos "
+        "relacionados con NARA"
+        in result.reply
+    )
+
+    assert result.duration_ms == 5
+    assert result.tool_activity is not None
+    assert result.tool_activity.status == "success"
+    assert result.tool_activity.verified is True
+    assert len(fake_runtime.proposals) == 1
+    assert (
+        fake_runtime.proposals[0].tool_name
+        == PROCESSES_TOOL_NAME
+    )
+    assert len(fake_ollama.calls) == 1
+
+def test_process_reply_reports_access_restrictions() -> None:
+    result = build_processes_tool_result()
+
+    assert result.data is not None
+
+    result.data["access_denied_count"] = 2
+
+    reply = (
+        orchestrator_module
+        ._build_system_processes_reply(
+            result.data
+        )
+    )
+
+    assert (
+        "No fue posible clasificar 2 procesos "
+        "candidatos"
+        in reply
+    )
+    assert (
+        "no inspeccionó procesos personales"
+        in reply
+    )
 
 def test_gpu_reply_handles_unavailable_nvidia_smi() -> None:
     result = build_gpu_tool_result("unavailable")

@@ -14,6 +14,9 @@ SYSTEM_RECENT_ERRORS_TOOL_NAME = (
 SYSTEM_DIAGNOSTICS_TOOL_NAME = (
     "system.inspect_diagnostics"
 )
+APPLICATION_STATUS_TOOL_NAME = (
+    "applications.inspect_status"
+)
 
 SYSTEM_TARGET_MARKERS = (
     "tu estado",
@@ -212,6 +215,47 @@ PROCESS_STATE_MARKERS = (
     "estado",
 )
 
+APPLICATION_TARGET_MARKERS = (
+    "aplicaciones autorizadas",
+    "aplicacion autorizada",
+    "programas autorizados",
+    "programa autorizado",
+    "aplicaciones permitidas",
+    "programas permitidos",
+    "visual studio code",
+    "vscode",
+    "explorador de archivos",
+    "bloc de notas",
+    "notepad",
+    "calculadora",
+    "terminal de windows",
+    "windows terminal",
+    "opera",
+)
+
+APPLICATION_STATE_MARKERS = (
+    "estado",
+    "abierta",
+    "abiertas",
+    "abierto",
+    "abiertos",
+    "en ejecucion",
+    "ejecutandose",
+    "corriendo",
+    "activa",
+    "activas",
+    "activo",
+    "activos",
+)
+
+APPLICATION_QUERY_MARKERS = (
+    "esta ",
+    "estan ",
+    "cuales estan",
+    "que aplicaciones",
+    "que programas",
+)
+
 DIAGNOSTIC_TARGET_MARKERS = (
     "autoanalisis",
     "autodiagnostico",
@@ -281,6 +325,36 @@ def _is_affirmative_response(message: str) -> bool:
         or normalized.startswith(f"{marker} ")
         or normalized.startswith(f"{marker},")
         for marker in AFFIRMATIVE_RESPONSE_MARKERS
+    )
+
+def requests_application_status(
+    message: str,
+) -> bool:
+    normalized = _normalize_text(message)
+
+    has_target = _contains_any(
+        normalized,
+        APPLICATION_TARGET_MARKERS,
+    )
+    has_state_context = _contains_any(
+        normalized,
+        APPLICATION_STATE_MARKERS,
+    )
+    has_request = (
+        _contains_any(
+            normalized,
+            REQUEST_MARKERS,
+        )
+        or _contains_any(
+            normalized,
+            APPLICATION_QUERY_MARKERS,
+        )
+    )
+
+    return (
+        has_target
+        and has_state_context
+        and has_request
     )
 
 def requests_system_diagnostics(
@@ -424,6 +498,9 @@ def _select_requested_tool(
 
     if requests_system_gpu(message):
         return (SYSTEM_GPU_TOOL_NAME,)
+
+    if requests_application_status(message):
+        return (APPLICATION_STATUS_TOOL_NAME,)
 
     if requests_system_processes(message):
         return (SYSTEM_PROCESSES_TOOL_NAME,)

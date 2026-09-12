@@ -839,6 +839,76 @@ button {
   color: #d38e92;
 }
 
+.message-tool-activity.pending {
+  color: #d6ad68;
+}
+
+.message-confirmation {
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid rgba(214, 173, 104, 0.24);
+  border-radius: 12px;
+  background: rgba(92, 64, 25, 0.12);
+}
+
+.message-confirmation > span {
+  display: block;
+  margin-bottom: 10px;
+  color: #978b79;
+  font-size: 10px;
+}
+
+.confirmation-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.confirmation-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 7px 12px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  color: #d8cfdf;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  transition:
+    border-color 160ms ease,
+    background 160ms ease,
+    opacity 160ms ease;
+}
+
+.confirmation-actions button:disabled {
+  cursor: wait;
+  opacity: 0.55;
+}
+
+.confirmation-actions .reject {
+  border-color: #3c3347;
+  background: #18141f;
+}
+
+.confirmation-actions .reject:not(:disabled):hover {
+  border-color: #6a5879;
+  background: #201929;
+}
+
+.confirmation-actions .approve {
+  border-color: rgba(120, 216, 181, 0.3);
+  color: #8ce2c1;
+  background: rgba(40, 112, 85, 0.17);
+}
+
+.confirmation-actions .approve:not(:disabled):hover {
+  border-color: rgba(120, 216, 181, 0.48);
+  background: rgba(40, 112, 85, 0.28);
+}
+
 .system-subsection {
   margin-top: 42px;
   padding-top: 34px;
@@ -1216,6 +1286,14 @@ button {
   .gpu-live-heading {
     flex-direction: column;
     align-items: flex-start;
+  }
+
+    .confirmation-actions {
+    flex-direction: column-reverse;
+  }
+
+  .confirmation-actions button {
+    width: 100%;
   }
 }
 

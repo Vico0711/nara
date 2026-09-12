@@ -8,9 +8,15 @@ from fastapi.middleware.cors import CORSMiddleware
 from .tools.contracts import ToolCallProposal, ToolContract
 from .tools.registry import tool_registry
 from .tools.builtin import register_builtin_tools
-from .tools.runtime import ToolRunResult, tool_runtime
+from .tools.runtime import (
+    ToolConfirmationNotFoundError,
+    ToolRunResult,
+    tool_runtime,
+)
 from .supervisor import ToolSupervisionResult, tool_supervisor
 from .conversation_orchestrator import conversation_orchestrator
+
+from uuid import UUID
 
 from .config import ALLOWED_ORIGINS, APP_VERSION
 
@@ -35,6 +41,7 @@ from .schemas import (
     DatabaseStatusResponse,
     HealthResponse,
     OllamaStatusResponse,
+    ToolConfirmationRequest,
 )
 
 register_builtin_tools()
@@ -151,6 +158,26 @@ async def run_tool(
     proposal: ToolCallProposal,
 ) -> ToolRunResult:
     return await tool_runtime.run(proposal)
+
+@app.post(
+    "/tools/confirmations/{request_id}",
+    response_model=ToolRunResult,
+    dependencies=[Depends(require_session_token)],
+)
+async def resolve_tool_confirmation(
+    request_id: UUID,
+    confirmation: ToolConfirmationRequest,
+) -> ToolRunResult:
+    try:
+        return await tool_runtime.resolve_confirmation(
+            request_id,
+            approved=confirmation.approved,
+        )
+    except ToolConfirmationNotFoundError as error:
+        raise HTTPException(
+            status_code=404,
+            detail=str(error),
+        ) from error
 
 @app.post(
     "/chat",

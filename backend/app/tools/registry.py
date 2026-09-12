@@ -6,6 +6,8 @@ from .contracts import (
     ToolRiskLevel,
 )
 
+from ..config import AUTHORIZED_APPLICATIONS
+
 
 class ToolRegistry:
     def __init__(self) -> None:
@@ -710,6 +712,91 @@ tool_registry.register(
                 "check_count",
                 "successful_check_count",
                 "checks",
+            ],
+            "additionalProperties": False,
+        },
+    )
+)
+
+tool_registry.register(
+    ToolContract(
+        name="applications.inspect_status",
+        display_name=(
+            "Consultar aplicaciones autorizadas"
+        ),
+        description=(
+            "Consulta cuáles de las aplicaciones incluidas "
+            "en el catálogo autorizado están ejecutándose, "
+            "limitando el resultado a ese catálogo y sin "
+            "modificar el equipo."
+        ),
+        version="0.1.0",
+        capability="applications",
+        action="inspect_status",
+        risk_level=ToolRiskLevel.READ_ONLY,
+        confirmation_mode=ConfirmationMode.NEVER,
+        availability=ToolAvailability.AVAILABLE,
+        timeout_seconds=8,
+        input_schema={
+            "type": "object",
+            "properties": {},
+            "additionalProperties": False,
+        },
+        output_schema={
+            "type": "object",
+            "properties": {
+                "captured_at": {
+                    "type": "string",
+                    "minLength": 1,
+                },
+                "applications": {
+                    "type": "array",
+                    "minItems": len(
+                        AUTHORIZED_APPLICATIONS
+                    ),
+                    "maxItems": len(
+                        AUTHORIZED_APPLICATIONS
+                    ),
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "application_id": {
+                                "enum": [
+                                    application.application_id
+                                    for application
+                                    in AUTHORIZED_APPLICATIONS
+                                ]
+                            },
+                            "display_name": {
+                                "type": "string",
+                                "minLength": 1,
+                            },
+                            "running": {
+                                "type": "boolean",
+                            },
+                            "process_count": {
+                                "type": "integer",
+                                "minimum": 0,
+                            },
+                        },
+                        "required": [
+                            "application_id",
+                            "display_name",
+                            "running",
+                            "process_count",
+                        ],
+                        "additionalProperties": False,
+                    },
+                },
+                "access_denied_count": {
+                    "type": "integer",
+                    "minimum": 0,
+                },
+            },
+            "required": [
+                "captured_at",
+                "applications",
+                "access_denied_count",
             ],
             "additionalProperties": False,
         },

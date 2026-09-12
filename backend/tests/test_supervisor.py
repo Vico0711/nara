@@ -177,3 +177,20 @@ def test_audit_failure_blocks_ready_proposal() -> None:
     result = supervisor.supervise(build_proposal())
 
     assert result.status == ToolSupervisionStatus.REJECTED
+
+def test_confirmed_proposal_is_ready() -> None:
+    contract = build_contract(
+        confirmation_mode=ConfirmationMode.ALWAYS
+    )
+
+    result = build_supervisor(contract).supervise(
+        build_proposal(),
+        confirmed=True,
+    )
+
+    assert result.status == ToolSupervisionStatus.READY
+    assert result.permission_decision is not None
+    assert (
+        result.permission_decision.status.value
+        == "allowed"
+    )

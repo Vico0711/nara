@@ -9,6 +9,10 @@ from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError, ValidationError
 from pydantic import BaseModel, ConfigDict, Field
 
+from ..confirmations import (
+    ToolConfirmationStore,
+    tool_confirmation_store,
+)
 from ..database import record_audit_event
 from ..supervisor import (
     ToolSupervisionStatus,
@@ -47,8 +51,13 @@ class ToolRunResult(BaseModel):
     summary: str = Field(min_length=1, max_length=500)
     data: dict[str, Any] | None = None
     verification: VerificationResult | None = None
+    confirmation_expires_at: datetime | None = None
     started_at: datetime
     completed_at: datetime
+
+
+class ToolConfirmationNotFoundError(LookupError):
+    pass
 
 
 ToolExecutor = Callable[
@@ -83,7 +92,10 @@ class ToolExecutorRegistry:
 
         self._executors[tool_name] = executor
 
-    def get(self, tool_name: str) -> ToolExecutor | None:
+    def get(
+        self,
+        tool_name: str,
+    ) -> ToolExecutor | None:
         return self._executors.get(tool_name)
 
 
@@ -103,7 +115,10 @@ class ToolVerifierRegistry:
 
         self._verifiers[tool_name] = verifier
 
-    def get(self, tool_name: str) -> ToolVerifier | None:
+    def get(
+        self,
+        tool_name: str,
+    ) -> ToolVerifier | None:
         return self._verifiers.get(tool_name)
 
 
@@ -115,21 +130,149 @@ class ToolRuntime:
         executors: ToolExecutorRegistry,
         verifiers: ToolVerifierRegistry,
         audit_writer: AuditWriter = record_audit_event,
+        confirmation_store: (
+            ToolConfirmationStore | None
+        ) = None,
     ) -> None:
         self._registry = registry
         self._supervisor = supervisor
         self._executors = executors
         self._verifiers = verifiers
         self._audit_writer = audit_writer
+        self._confirmation_store = (
+            confirmation_store
+            if confirmation_store is not None
+            else ToolConfirmationStore()
+        )
 
     async def run(
         self,
         proposal: ToolCallProposal,
     ) -> ToolRunResult:
-        started_at = datetime.now(timezone.utc)
-        supervision = self._supervisor.supervise(proposal)
+        return await self._run(
+            proposal,
+            confirmed=False,
+        )
 
-        if supervision.status == ToolSupervisionStatus.REJECTED:
+    async def resolve_confirmation(
+        self,
+        request_id: UUID,
+        *,
+        approved: bool,
+    ) -> ToolRunResult:
+        if not isinstance(approved, bool):
+            raise TypeError(
+                "La decisión de confirmación debe ser booleana."
+            )
+
+        pending = self._confirmation_store.consume(
+            request_id
+        )
+
+        if pending is None:
+            raise ToolConfirmationNotFoundError(
+                "La confirmación no existe, ya fue utilizada "
+                "o ha caducado."
+            )
+
+        proposal = pending.proposal
+
+        if not approved:
+            started_at = datetime.now(timezone.utc)
+
+            try:
+                self._audit_writer(
+                    "tool.confirmation_resolved",
+                    "cancelled",
+                    "tool_runtime",
+                    {
+                        "request_id": str(
+                            proposal.request_id
+                        ),
+                        "tool_name": proposal.tool_name,
+                        "requested_by": (
+                            proposal.requested_by
+                        ),
+                        "decision": "rejected",
+                    },
+                )
+            except Exception:
+                return self._finalize(
+                    proposal,
+                    self._result(
+                        proposal,
+                        ToolRunStatus.FAILURE,
+                        (
+                            "No fue posible registrar el rechazo "
+                            "de la confirmación. La operación no "
+                            "se ejecutó."
+                        ),
+                        started_at,
+                    ),
+                )
+
+            return self._finalize(
+                proposal,
+                self._result(
+                    proposal,
+                    ToolRunStatus.CANCELLED,
+                    "La operación fue rechazada por el usuario.",
+                    started_at,
+                ),
+            )
+
+        try:
+            self._audit_writer(
+                "tool.confirmation_resolved",
+                "success",
+                "tool_runtime",
+                {
+                    "request_id": str(
+                        proposal.request_id
+                    ),
+                    "tool_name": proposal.tool_name,
+                    "requested_by": proposal.requested_by,
+                    "decision": "approved",
+                },
+            )
+        except Exception:
+            started_at = datetime.now(timezone.utc)
+
+            return self._finalize(
+                proposal,
+                self._result(
+                    proposal,
+                    ToolRunStatus.FAILURE,
+                    (
+                        "No fue posible registrar la aprobación. "
+                        "La operación fue bloqueada."
+                    ),
+                    started_at,
+                ),
+            )
+
+        return await self._run(
+            proposal,
+            confirmed=True,
+        )
+
+    async def _run(
+        self,
+        proposal: ToolCallProposal,
+        *,
+        confirmed: bool,
+    ) -> ToolRunResult:
+        started_at = datetime.now(timezone.utc)
+
+        supervision = self._supervisor.supervise(
+            proposal,
+            confirmed=confirmed,
+        )
+
+        if (
+            supervision.status
+            == ToolSupervisionStatus.REJECTED
+        ):
             return self._finalize(
                 proposal,
                 self._result(
@@ -144,17 +287,72 @@ class ToolRuntime:
             supervision.status
             == ToolSupervisionStatus.CONFIRMATION_REQUIRED
         ):
-            return self._finalize(
+            try:
+                pending = self._confirmation_store.add(
+                    proposal
+                )
+
+                self._audit_writer(
+                    "tool.confirmation_requested",
+                    "success",
+                    "tool_runtime",
+                    {
+                        "request_id": str(
+                            proposal.request_id
+                        ),
+                        "tool_name": proposal.tool_name,
+                        "requested_by": (
+                            proposal.requested_by
+                        ),
+                        "expires_at": (
+                            pending.expires_at.isoformat()
+                        ),
+                    },
+                )
+            except Exception:
+                self._confirmation_store.discard(
+                    proposal.request_id
+                )
+
+                return self._finalize(
+                    proposal,
+                    self._result(
+                        proposal,
+                        ToolRunStatus.FAILURE,
+                        (
+                            "No fue posible preparar o registrar "
+                            "la solicitud de confirmación."
+                        ),
+                        started_at,
+                    ),
+                )
+
+            result = self._finalize(
                 proposal,
                 self._result(
                     proposal,
                     ToolRunStatus.CONFIRMATION_REQUIRED,
                     supervision.reason,
                     started_at,
+                    confirmation_expires_at=(
+                        pending.expires_at
+                    ),
                 ),
             )
 
-        contract = self._registry.get(proposal.tool_name)
+            if (
+                result.status
+                != ToolRunStatus.CONFIRMATION_REQUIRED
+            ):
+                self._confirmation_store.discard(
+                    proposal.request_id
+                )
+
+            return result
+
+        contract = self._registry.get(
+            proposal.tool_name
+        )
 
         if contract is None:
             return self._finalize(
@@ -167,7 +365,9 @@ class ToolRuntime:
                 ),
             )
 
-        executor = self._executors.get(proposal.tool_name)
+        executor = self._executors.get(
+            proposal.tool_name
+        )
 
         if executor is None:
             return self._finalize(
@@ -175,12 +375,17 @@ class ToolRuntime:
                 self._result(
                     proposal,
                     ToolRunStatus.FAILURE,
-                    "La herramienta no tiene un ejecutor registrado.",
+                    (
+                        "La herramienta no tiene un ejecutor "
+                        "registrado."
+                    ),
                     started_at,
                 ),
             )
 
-        verifier = self._verifiers.get(proposal.tool_name)
+        verifier = self._verifiers.get(
+            proposal.tool_name
+        )
 
         if verifier is None:
             return self._finalize(
@@ -188,7 +393,10 @@ class ToolRuntime:
                 self._result(
                     proposal,
                     ToolRunStatus.FAILURE,
-                    "La herramienta no tiene un verificador registrado.",
+                    (
+                        "La herramienta no tiene un verificador "
+                        "registrado."
+                    ),
                     started_at,
                 ),
             )
@@ -214,7 +422,10 @@ class ToolRuntime:
                 self._result(
                     proposal,
                     ToolRunStatus.FAILURE,
-                    "La herramienta produjo un error controlado.",
+                    (
+                        "La herramienta produjo un error "
+                        "controlado."
+                    ),
                     started_at,
                 ),
             )
@@ -242,7 +453,10 @@ class ToolRuntime:
 
         try:
             verification = await asyncio.wait_for(
-                verifier(proposal.arguments, output),
+                verifier(
+                    proposal.arguments,
+                    output,
+                ),
                 timeout=contract.timeout_seconds,
             )
         except TimeoutError:
@@ -251,7 +465,10 @@ class ToolRuntime:
                 self._result(
                     proposal,
                     ToolRunStatus.FAILURE,
-                    "La verificación superó su tiempo máximo.",
+                    (
+                        "La verificación superó su tiempo "
+                        "máximo."
+                    ),
                     started_at,
                 ),
             )
@@ -261,7 +478,10 @@ class ToolRuntime:
                 self._result(
                     proposal,
                     ToolRunStatus.FAILURE,
-                    "No fue posible verificar el resultado.",
+                    (
+                        "No fue posible verificar el "
+                        "resultado."
+                    ),
                     started_at,
                 ),
             )
@@ -283,7 +503,10 @@ class ToolRuntime:
             self._result(
                 proposal,
                 ToolRunStatus.SUCCESS,
-                "La herramienta terminó y su resultado fue verificado.",
+                (
+                    "La herramienta terminó y su resultado "
+                    "fue verificado."
+                ),
                 started_at,
                 data=output,
                 verification=verification,
@@ -299,6 +522,7 @@ class ToolRuntime:
         *,
         data: dict[str, Any] | None = None,
         verification: VerificationResult | None = None,
+        confirmation_expires_at: datetime | None = None,
     ) -> ToolRunResult:
         return ToolRunResult(
             request_id=proposal.request_id,
@@ -307,6 +531,9 @@ class ToolRuntime:
             summary=summary,
             data=data,
             verification=verification,
+            confirmation_expires_at=(
+                confirmation_expires_at
+            ),
             started_at=started_at,
             completed_at=datetime.now(timezone.utc),
         )
@@ -320,7 +547,9 @@ class ToolRuntime:
             ToolRunStatus.SUCCESS: "success",
             ToolRunStatus.FAILURE: "failure",
             ToolRunStatus.CANCELLED: "cancelled",
-            ToolRunStatus.CONFIRMATION_REQUIRED: "cancelled",
+            ToolRunStatus.CONFIRMATION_REQUIRED: (
+                "cancelled"
+            ),
             ToolRunStatus.REJECTED: "cancelled",
         }[result.status]
 
@@ -330,14 +559,26 @@ class ToolRuntime:
                 outcome,
                 "tool_runtime",
                 {
-                    "request_id": str(proposal.request_id),
+                    "request_id": str(
+                        proposal.request_id
+                    ),
                     "tool_name": proposal.tool_name,
-                    "requested_by": proposal.requested_by,
+                    "requested_by": (
+                        proposal.requested_by
+                    ),
                     "status": result.status.value,
                     "verified": (
                         result.verification.passed
                         if result.verification is not None
                         else False
+                    ),
+                    "confirmation_expires_at": (
+                        result.confirmation_expires_at.isoformat()
+                        if (
+                            result.confirmation_expires_at
+                            is not None
+                        )
+                        else None
                     ),
                 },
             )
@@ -365,4 +606,5 @@ tool_runtime = ToolRuntime(
     supervisor=tool_supervisor,
     executors=tool_executor_registry,
     verifiers=tool_verifier_registry,
+    confirmation_store=tool_confirmation_store,
 )

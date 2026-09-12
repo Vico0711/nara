@@ -1,7 +1,14 @@
 from datetime import datetime
 from typing import Literal
+from uuid import UUID
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 
 class HealthResponse(BaseModel):
@@ -56,6 +63,11 @@ class ChatRequest(BaseModel):
 
         return self
 
+class ToolConfirmationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    approved: bool = Field(strict=True)
+
 class ChatToolActivity(BaseModel):
     tool_name: str
     status: Literal[
@@ -67,6 +79,8 @@ class ChatToolActivity(BaseModel):
     ]
     verified: bool
     summary: str
+    request_id: UUID | None = None
+    confirmation_expires_at: datetime | None = None
 class ChatResponse(BaseModel):
     reply: str
     model: str

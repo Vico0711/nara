@@ -1,5 +1,8 @@
 import asyncio
-from datetime import datetime, timezone
+import pytest
+
+from app.confirmations import ToolConfirmationStore
+from datetime import datetime, timedelta, timezone
 
 from app.permissions import PermissionEngine
 from app.supervisor import ToolSupervisor
@@ -17,6 +20,7 @@ from app.tools.runtime import (
     ToolRuntime,
     ToolVerifierRegistry,
     VerificationResult,
+    ToolConfirmationNotFoundError,
 )
 
 
@@ -71,6 +75,7 @@ def build_runtime(
     executor=None,
     verifier=None,
     audit_writer=None,
+    confirmation_store: ToolConfirmationStore | None = None,
 ) -> ToolRuntime:
     registry = ToolRegistry()
 
@@ -102,6 +107,7 @@ def build_runtime(
         supervisor=supervisor,
         executors=executors,
         verifiers=verifiers,
+        confirmation_store=confirmation_store,
         audit_writer=(
             audit_writer
             or (
@@ -252,3 +258,130 @@ def test_audit_failure_invalidates_result() -> None:
 
     assert result.status == ToolRunStatus.FAILURE
     assert result.data is None
+
+def test_approved_confirmation_executes_once() -> None:
+    execution_count = 0
+
+    async def counting_executor(
+        _arguments: dict,
+    ) -> dict:
+        nonlocal execution_count
+        execution_count += 1
+
+        return {"ok": True}
+
+    runtime = build_runtime(
+        contract=build_contract(
+            confirmation_mode=ConfirmationMode.ALWAYS
+        ),
+        executor=counting_executor,
+        verifier=successful_verifier,
+    )
+
+    pending_result = run(runtime)
+
+    assert (
+        pending_result.status
+        == ToolRunStatus.CONFIRMATION_REQUIRED
+    )
+    assert pending_result.confirmation_expires_at is not None
+    assert execution_count == 0
+
+    approved_result = asyncio.run(
+        runtime.resolve_confirmation(
+            pending_result.request_id,
+            approved=True,
+        )
+    )
+
+    assert approved_result.status == ToolRunStatus.SUCCESS
+    assert approved_result.data == {"ok": True}
+    assert execution_count == 1
+
+    with pytest.raises(
+        ToolConfirmationNotFoundError
+    ):
+        asyncio.run(
+            runtime.resolve_confirmation(
+                pending_result.request_id,
+                approved=True,
+            )
+        )
+
+    assert execution_count == 1
+
+
+def test_rejected_confirmation_does_not_execute() -> None:
+    execution_count = 0
+
+    async def counting_executor(
+        _arguments: dict,
+    ) -> dict:
+        nonlocal execution_count
+        execution_count += 1
+
+        return {"ok": True}
+
+    runtime = build_runtime(
+        contract=build_contract(
+            confirmation_mode=ConfirmationMode.ALWAYS
+        ),
+        executor=counting_executor,
+        verifier=successful_verifier,
+    )
+
+    pending_result = run(runtime)
+
+    rejected_result = asyncio.run(
+        runtime.resolve_confirmation(
+            pending_result.request_id,
+            approved=False,
+        )
+    )
+
+    assert rejected_result.status == ToolRunStatus.CANCELLED
+    assert execution_count == 0
+
+
+def test_expired_confirmation_does_not_execute() -> None:
+    current_time = [
+        datetime.now(timezone.utc)
+    ]
+    store = ToolConfirmationStore(
+        ttl_seconds=120,
+        clock=lambda: current_time[0],
+    )
+    execution_count = 0
+
+    async def counting_executor(
+        _arguments: dict,
+    ) -> dict:
+        nonlocal execution_count
+        execution_count += 1
+
+        return {"ok": True}
+
+    runtime = build_runtime(
+        contract=build_contract(
+            confirmation_mode=ConfirmationMode.ALWAYS
+        ),
+        executor=counting_executor,
+        verifier=successful_verifier,
+        confirmation_store=store,
+    )
+
+    pending_result = run(runtime)
+
+    current_time[0] += timedelta(seconds=121)
+
+    with pytest.raises(
+        ToolConfirmationNotFoundError
+    ):
+        asyncio.run(
+            runtime.resolve_confirmation(
+                pending_result.request_id,
+                approved=True,
+            )
+        )
+
+    assert execution_count == 0

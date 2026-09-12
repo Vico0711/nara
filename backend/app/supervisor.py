@@ -4,7 +4,10 @@ from typing import Any
 from uuid import UUID
 
 from jsonschema import Draft202012Validator
-from jsonschema.exceptions import SchemaError, ValidationError
+from jsonschema.exceptions import (
+    SchemaError,
+    ValidationError,
+)
 from pydantic import BaseModel, ConfigDict, Field
 
 from .database import record_audit_event
@@ -19,7 +22,10 @@ from .tools.contracts import (
     ToolAvailability,
     ToolCallProposal,
 )
-from .tools.registry import ToolRegistry, tool_registry
+from .tools.registry import (
+    ToolRegistry,
+    tool_registry,
+)
 
 
 class ToolSupervisionStatus(str, Enum):
@@ -34,7 +40,10 @@ class ToolSupervisionResult(BaseModel):
     request_id: UUID
     tool_name: str = Field(pattern=TOOL_NAME_PATTERN)
     status: ToolSupervisionStatus
-    reason: str = Field(min_length=1, max_length=500)
+    reason: str = Field(
+        min_length=1,
+        max_length=500,
+    )
     permission_decision: PermissionDecision | None = None
 
 
@@ -58,8 +67,12 @@ class ToolSupervisor:
     def supervise(
         self,
         proposal: ToolCallProposal,
+        *,
+        confirmed: bool = False,
     ) -> ToolSupervisionResult:
-        contract = self._registry.get(proposal.tool_name)
+        contract = self._registry.get(
+            proposal.tool_name
+        )
 
         if contract is None:
             return self._finalize(
@@ -68,22 +81,18 @@ class ToolSupervisor:
                     request_id=proposal.request_id,
                     tool_name=proposal.tool_name,
                     status=ToolSupervisionStatus.REJECTED,
-                    reason="La herramienta solicitada no está registrada.",
+                    reason=(
+                        "La herramienta solicitada no está "
+                        "registrada."
+                    ),
                 ),
+                confirmed=confirmed,
             )
 
-        if contract.availability == ToolAvailability.DISABLED:
-            return self._finalize(
-                proposal,
-                ToolSupervisionResult(
-                    request_id=proposal.request_id,
-                    tool_name=proposal.tool_name,
-                    status=ToolSupervisionStatus.REJECTED,
-                    reason="La herramienta está deshabilitada.",
-                ),
-            )
-
-        if contract.availability == ToolAvailability.CONTRACT_ONLY:
+        if (
+            contract.availability
+            == ToolAvailability.DISABLED
+        ):
             return self._finalize(
                 proposal,
                 ToolSupervisionResult(
@@ -91,10 +100,29 @@ class ToolSupervisor:
                     tool_name=proposal.tool_name,
                     status=ToolSupervisionStatus.REJECTED,
                     reason=(
-                        "El contrato de la herramienta está definido, "
-                        "pero su ejecución todavía no está habilitada."
+                        "La herramienta está deshabilitada."
                     ),
                 ),
+                confirmed=confirmed,
+            )
+
+        if (
+            contract.availability
+            == ToolAvailability.CONTRACT_ONLY
+        ):
+            return self._finalize(
+                proposal,
+                ToolSupervisionResult(
+                    request_id=proposal.request_id,
+                    tool_name=proposal.tool_name,
+                    status=ToolSupervisionStatus.REJECTED,
+                    reason=(
+                        "El contrato de la herramienta está "
+                        "definido, pero su ejecución todavía "
+                        "no está habilitada."
+                    ),
+                ),
+                confirmed=confirmed,
             )
 
         try:
@@ -112,10 +140,11 @@ class ToolSupervisor:
                     tool_name=proposal.tool_name,
                     status=ToolSupervisionStatus.REJECTED,
                     reason=(
-                        "El contrato contiene un esquema de entrada "
-                        "inválido."
+                        "El contrato contiene un esquema de "
+                        "entrada inválido."
                     ),
                 ),
+                confirmed=confirmed,
             )
         except ValidationError:
             return self._finalize(
@@ -129,10 +158,14 @@ class ToolSupervisor:
                         "de la herramienta."
                     ),
                 ),
+                confirmed=confirmed,
             )
 
-        permission_decision = self._permission_engine.evaluate(
-            contract
+        permission_decision = (
+            self._permission_engine.evaluate(
+                contract,
+                confirmed=confirmed,
+            )
         )
 
         if (
@@ -146,13 +179,17 @@ class ToolSupervisor:
                     tool_name=proposal.tool_name,
                     status=ToolSupervisionStatus.REJECTED,
                     reason=permission_decision.reason,
-                    permission_decision=permission_decision,
+                    permission_decision=(
+                        permission_decision
+                    ),
                 ),
+                confirmed=confirmed,
             )
 
         if (
             permission_decision.status
-            == PermissionDecisionStatus.CONFIRMATION_REQUIRED
+            == PermissionDecisionStatus
+            .CONFIRMATION_REQUIRED
         ):
             return self._finalize(
                 proposal,
@@ -160,11 +197,15 @@ class ToolSupervisor:
                     request_id=proposal.request_id,
                     tool_name=proposal.tool_name,
                     status=(
-                        ToolSupervisionStatus.CONFIRMATION_REQUIRED
+                        ToolSupervisionStatus
+                        .CONFIRMATION_REQUIRED
                     ),
                     reason=permission_decision.reason,
-                    permission_decision=permission_decision,
+                    permission_decision=(
+                        permission_decision
+                    ),
                 ),
+                confirmed=confirmed,
             )
 
         return self._finalize(
@@ -179,12 +220,15 @@ class ToolSupervisor:
                 ),
                 permission_decision=permission_decision,
             ),
+            confirmed=confirmed,
         )
 
     def _finalize(
         self,
         proposal: ToolCallProposal,
         result: ToolSupervisionResult,
+        *,
+        confirmed: bool = False,
     ) -> ToolSupervisionResult:
         try:
             self._audit_writer(
@@ -192,10 +236,15 @@ class ToolSupervisor:
                 "success",
                 "tool_supervisor",
                 {
-                    "request_id": str(proposal.request_id),
+                    "request_id": str(
+                        proposal.request_id
+                    ),
                     "tool_name": proposal.tool_name,
-                    "requested_by": proposal.requested_by,
+                    "requested_by": (
+                        proposal.requested_by
+                    ),
                     "status": result.status.value,
+                    "confirmed": confirmed,
                 },
             )
         except Exception:
@@ -207,7 +256,9 @@ class ToolSupervisor:
                     "No fue posible registrar la supervisión. "
                     "La propuesta fue bloqueada por seguridad."
                 ),
-                permission_decision=result.permission_decision,
+                permission_decision=(
+                    result.permission_decision
+                ),
             )
 
         return result

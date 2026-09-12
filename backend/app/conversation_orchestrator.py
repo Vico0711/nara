@@ -37,6 +37,9 @@ SYSTEM_RECENT_ERRORS_TOOL_NAME = (
 SYSTEM_DIAGNOSTICS_TOOL_NAME = (
     "system.inspect_diagnostics"
 )
+APPLICATION_STATUS_TOOL_NAME = (
+    "applications.inspect_status"
+)
 
 DIAGNOSTIC_CHECK_NAMES = {
     "status": "Componentes básicos",
@@ -415,6 +418,110 @@ def _format_instance_count(
 
     return f"{value} instancias"
 
+def _format_process_count(
+    value: Any,
+) -> str:
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, int)
+    ):
+        return "cantidad no disponible"
+
+    if value == 1:
+        return "1 proceso detectado"
+
+    return f"{value} procesos detectados"
+
+def _build_application_status_reply(
+    data: dict[str, Any],
+) -> str:
+    applications = data.get("applications", [])
+    access_denied_count = data.get(
+        "access_denied_count",
+        0,
+    )
+
+    if not isinstance(applications, list):
+        applications = []
+
+    lines = [
+        "Aplicaciones autorizadas en la captura actual:",
+        "",
+    ]
+
+    reported_applications = 0
+
+    for application in applications:
+        if not isinstance(application, dict):
+            continue
+
+        display_name = str(
+            application.get("display_name")
+            or application.get("application_id")
+            or "Aplicación desconocida"
+        )
+        running = application.get("running") is True
+        process_count = application.get(
+            "process_count"
+        )
+
+        if running:
+            state = (
+                "En ejecución "
+                f"({_format_process_count(process_count)})"
+            )
+        else:
+            state = "No detectada"
+
+        lines.append(
+            f"• {display_name}: {state}"
+        )
+        reported_applications += 1
+
+    if reported_applications == 0:
+        lines.append(
+            "No se recibió el estado de las aplicaciones "
+            "autorizadas."
+        )
+
+    if (
+        isinstance(access_denied_count, int)
+        and not isinstance(access_denied_count, bool)
+        and access_denied_count > 0
+    ):
+        lines.extend(
+            [
+                "",
+                (
+                    "No fue posible leer el nombre de "
+                    f"{access_denied_count} procesos por "
+                    "restricciones de acceso; el resultado "
+                    "podría ser incompleto."
+                ),
+            ]
+        )
+
+    lines.extend(
+        [
+            "",
+            (
+                "El resultado se limita al catálogo de "
+                "aplicaciones autorizadas y no muestra otros "
+                "procesos del equipo."
+            ),
+            (
+                "La consulta fue de solo lectura y no modificó "
+                "ninguna aplicación."
+            ),
+            (
+                "Una aplicación no detectada no implica que no "
+                "esté instalada; solamente indica que no apareció "
+                "en la captura de procesos."
+            ),
+        ]
+    )
+
+    return "\n".join(lines)
 
 def _build_system_processes_reply(
     data: dict[str, Any],
@@ -1104,8 +1211,11 @@ def _tool_activity(
             if verification is not None
             else result.summary
         ),
+        request_id=result.request_id,
+        confirmation_expires_at=(
+            result.confirmation_expires_at
+        ),
     )
-
 
 class ConversationOrchestrator:
     async def chat(
@@ -1200,6 +1310,22 @@ class ConversationOrchestrator:
         activity = _tool_activity(result)
 
         if (
+            result.status
+            == ToolRunStatus.CONFIRMATION_REQUIRED
+        ):
+            return ChatResponse(
+                reply=(
+                    "La operación está preparada, pero necesita "
+                    "tu confirmación antes de ejecutarse. Revisa "
+                    "la solicitud y decide si deseas aprobarla "
+                    "o rechazarla."
+                ),
+                model=first_turn.model,
+                duration_ms=first_turn.duration_ms,
+                tool_activity=activity,
+            )
+
+        if (
             result.status != ToolRunStatus.SUCCESS
             or result.data is None
             or result.verification is None
@@ -1238,6 +1364,19 @@ class ConversationOrchestrator:
         if result.tool_name == SYSTEM_GPU_TOOL_NAME:
             return ChatResponse(
                 reply=_build_system_gpu_reply(
+                    result.data
+                ),
+                model=first_turn.model,
+                duration_ms=first_turn.duration_ms,
+                tool_activity=activity,
+            )
+
+        if (
+            result.tool_name
+            == APPLICATION_STATUS_TOOL_NAME
+        ):
+            return ChatResponse(
+                reply=_build_application_status_reply(
                     result.data
                 ),
                 model=first_turn.model,

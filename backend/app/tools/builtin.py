@@ -27,6 +27,11 @@ from .system_diagnostics import (
     verify_system_diagnostics,
 )
 
+from .application_status import (
+    execute_application_status,
+    verify_application_status,
+)
+
 
 SYSTEM_STATUS_TOOL_NAME = "system.inspect_status"
 SYSTEM_RESOURCES_TOOL_NAME = "system.inspect_resources"
@@ -38,7 +43,9 @@ SYSTEM_RECENT_ERRORS_TOOL_NAME = (
 SYSTEM_DIAGNOSTICS_TOOL_NAME = (
     "system.inspect_diagnostics"
 )
-
+APPLICATION_STATUS_TOOL_NAME = (
+    "applications.inspect_status"
+)
 
 def register_builtin_tools() -> None:
     if tool_executor_registry.get(
@@ -135,4 +142,20 @@ def register_builtin_tools() -> None:
         tool_verifier_registry.register(
             SYSTEM_DIAGNOSTICS_TOOL_NAME,
             verify_system_diagnostics,
+        )
+
+    if tool_executor_registry.get(
+        APPLICATION_STATUS_TOOL_NAME
+    ) is None:
+        tool_executor_registry.register(
+            APPLICATION_STATUS_TOOL_NAME,
+            execute_application_status,
+        )
+
+    if tool_verifier_registry.get(
+        APPLICATION_STATUS_TOOL_NAME
+    ) is None:
+        tool_verifier_registry.register(
+            APPLICATION_STATUS_TOOL_NAME,
+            verify_application_status,
         )

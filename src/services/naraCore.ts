@@ -34,6 +34,20 @@ export interface ChatToolActivity {
     status: ToolRunStatus;
     verified: boolean;
     summary: string;
+    request_id: string | null;
+    confirmation_expires_at: string | null;
+}
+
+export interface ToolRunResult {
+    request_id: string;
+    tool_name: string;
+    status: ToolRunStatus;
+    summary: string;
+    data: Record<string, unknown> | null;
+    verification: ToolVerification | null;
+    confirmation_expires_at: string | null;
+    started_at: string;
+    completed_at: string;
 }
 
 export interface SystemStatusData {
@@ -276,7 +290,15 @@ function isChatToolActivity(
         typeof value.tool_name === "string" &&
         isToolRunStatus(value.status) &&
         typeof value.verified === "boolean" &&
-        typeof value.summary === "string"
+        typeof value.summary === "string" &&
+        (
+            typeof value.request_id === "string" ||
+            value.request_id === null
+        ) &&
+        (
+            typeof value.confirmation_expires_at === "string" ||
+            value.confirmation_expires_at === null
+        )
     );
 }
 
@@ -299,6 +321,32 @@ function isToolVerification(
         typeof value.passed === "boolean" &&
         typeof value.summary === "string" &&
         isRecord(value.evidence)
+    );
+}
+
+function isToolRunResult(
+    value: unknown,
+): value is ToolRunResult {
+    return (
+        isRecord(value) &&
+        typeof value.request_id === "string" &&
+        typeof value.tool_name === "string" &&
+        isToolRunStatus(value.status) &&
+        typeof value.summary === "string" &&
+        (
+            value.data === null ||
+            isRecord(value.data)
+        ) &&
+        (
+            value.verification === null ||
+            isToolVerification(value.verification)
+        ) &&
+        (
+            typeof value.confirmation_expires_at === "string" ||
+            value.confirmation_expires_at === null
+        ) &&
+        typeof value.started_at === "string" &&
+        typeof value.completed_at === "string"
     );
 }
 
@@ -736,6 +784,64 @@ export async function sendChatMessage(
     } catch (error) {
         if (error instanceof DOMException && error.name === "AbortError") {
         throw new Error("NARA tardó demasiado en responder");
+        }
+
+        throw error;
+    } finally {
+        window.clearTimeout(timeoutId);
+    }
+}
+
+export async function resolveToolConfirmation(
+    requestId: string,
+    approved: boolean,
+): Promise<ToolRunResult> {
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(
+        () => controller.abort(),
+        130_000,
+    );
+
+    try {
+        const response = await authenticatedFetch(
+            `${CORE_URL}/tools/confirmations/${encodeURIComponent(
+                requestId,
+            )}`,
+            {
+                method: "POST",
+                headers: {
+                    Accept: "application/json",
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({
+                    approved,
+                }),
+                signal: controller.signal,
+            },
+        );
+
+        if (!response.ok) {
+            throw new Error(await readError(response));
+        }
+
+        const data: unknown = await response.json();
+
+        if (!isToolRunResult(data)) {
+            throw new Error(
+                "NARA devolvió un resultado de confirmación "
+                + "no válido",
+            );
+        }
+
+        return data;
+    } catch (error) {
+        if (
+            error instanceof DOMException &&
+            error.name === "AbortError"
+        ) {
+            throw new Error(
+                "La operación confirmada tardó demasiado",
+            );
         }
 
         throw error;

@@ -24,6 +24,9 @@ RECENT_ERRORS_TOOL_NAME = (
 DIAGNOSTICS_TOOL_NAME = (
     "system.inspect_diagnostics"
 )
+APPLICATION_STATUS_TOOL_NAME = (
+    "applications.inspect_status"
+)
 
 class FakeOllamaClient:
     def __init__(
@@ -325,6 +328,73 @@ def build_processes_tool_result() -> ToolRunResult:
             summary=(
                 "Los procesos relevantes fueron "
                 "verificados."
+            ),
+            evidence={"verified": True},
+        ),
+        started_at=now,
+        completed_at=now,
+    )
+
+def build_application_status_tool_result(
+) -> ToolRunResult:
+    now = datetime.now(timezone.utc)
+
+    return ToolRunResult(
+        request_id=uuid4(),
+        tool_name=APPLICATION_STATUS_TOOL_NAME,
+        status=ToolRunStatus.SUCCESS,
+        summary="La herramienta terminó correctamente.",
+        data={
+            "captured_at": now.isoformat(),
+            "applications": [
+                {
+                    "application_id": "visual_studio_code",
+                    "display_name": "Visual Studio Code",
+                    "running": True,
+                    "process_count": 2,
+                },
+                {
+                    "application_id": "file_explorer",
+                    "display_name": (
+                        "Explorador de archivos"
+                    ),
+                    "running": True,
+                    "process_count": 1,
+                },
+                {
+                    "application_id": "notepad",
+                    "display_name": "Bloc de notas",
+                    "running": False,
+                    "process_count": 0,
+                },
+                {
+                    "application_id": "calculator",
+                    "display_name": "Calculadora",
+                    "running": False,
+                    "process_count": 0,
+                },
+                {
+                    "application_id": "windows_terminal",
+                    "display_name": (
+                        "Terminal de Windows"
+                    ),
+                    "running": True,
+                    "process_count": 1,
+                },
+                {
+                    "application_id": "opera_browser",
+                    "display_name": "Opera",
+                    "running": False,
+                    "process_count": 0,
+                },
+            ],
+            "access_denied_count": 0,
+        },
+        verification=VerificationResult(
+            passed=True,
+            summary=(
+                "El estado de las aplicaciones autorizadas "
+                "fue verificado."
             ),
             evidence={"verified": True},
         ),
@@ -674,6 +744,103 @@ def test_returns_deterministic_system_gpu(
         == GPU_TOOL_NAME
     )
     assert len(fake_ollama.calls) == 1
+
+def test_returns_deterministic_application_status(
+    monkeypatch,
+) -> None:
+    tool_call = OllamaToolCall(
+        name=APPLICATION_STATUS_TOOL_NAME,
+        arguments={},
+    )
+
+    fake_ollama = FakeOllamaClient(
+        [
+            build_turn(
+                content="",
+                duration_ms=5,
+                tool_calls=(tool_call,),
+            )
+        ]
+    )
+    fake_runtime = FakeToolRuntime(
+        build_application_status_tool_result()
+    )
+
+    monkeypatch.setattr(
+        orchestrator_module,
+        "ollama_client",
+        fake_ollama,
+    )
+    monkeypatch.setattr(
+        orchestrator_module,
+        "tool_runtime",
+        fake_runtime,
+    )
+
+    result = asyncio.run(
+        ConversationOrchestrator().chat(
+            build_message(
+                "Consulta cuáles aplicaciones autorizadas "
+                "están en ejecución."
+            )
+        )
+    )
+
+    assert result.reply == (
+        "Aplicaciones autorizadas en la captura actual:\n\n"
+        "• Visual Studio Code: En ejecución "
+        "(2 procesos detectados)\n"
+        "• Explorador de archivos: En ejecución "
+        "(1 proceso detectado)\n"
+        "• Bloc de notas: No detectada\n"
+        "• Calculadora: No detectada\n"
+        "• Terminal de Windows: En ejecución "
+        "(1 proceso detectado)\n"
+        "• Opera: No detectada\n\n"
+        "El resultado se limita al catálogo de "
+        "aplicaciones autorizadas y no muestra otros "
+        "procesos del equipo.\n"
+        "La consulta fue de solo lectura y no modificó "
+        "ninguna aplicación.\n"
+        "Una aplicación no detectada no implica que no "
+        "esté instalada; solamente indica que no apareció "
+        "en la captura de procesos."
+    )
+    assert result.duration_ms == 5
+    assert result.tool_activity is not None
+    assert result.tool_activity.status == "success"
+    assert result.tool_activity.verified is True
+
+    assert len(fake_runtime.proposals) == 1
+    assert (
+        fake_runtime.proposals[0].tool_name
+        == APPLICATION_STATUS_TOOL_NAME
+    )
+
+    # Confirma que Ollama no redactó nuevamente
+    # el resultado verificado.
+    assert len(fake_ollama.calls) == 1
+
+def test_application_status_reports_access_restrictions(
+) -> None:
+    result = build_application_status_tool_result()
+
+    assert result.data is not None
+
+    result.data["access_denied_count"] = 3
+
+    reply = (
+        orchestrator_module
+        ._build_application_status_reply(
+            result.data
+        )
+    )
+
+    assert (
+        "No fue posible leer el nombre de 3 procesos"
+        in reply
+    )
+    assert "el resultado podría ser incompleto" in reply
 
 def test_returns_deterministic_system_processes(
     monkeypatch,
@@ -1205,3 +1372,76 @@ def test_diagnostics_reports_partial_result() -> None:
         "No se completaron: Procesadores gráficos."
         in reply
     )
+
+def test_returns_pending_confirmation_to_client(
+    monkeypatch,
+) -> None:
+    now = datetime.now(timezone.utc)
+    request_id = uuid4()
+    expires_at = now + timedelta(minutes=2)
+
+    tool_call = OllamaToolCall(
+        name=STATUS_TOOL_NAME,
+        arguments={},
+    )
+    fake_ollama = FakeOllamaClient(
+        [
+            build_turn(
+                content="",
+                duration_ms=5,
+                tool_calls=(tool_call,),
+            )
+        ]
+    )
+    fake_runtime = FakeToolRuntime(
+        ToolRunResult(
+            request_id=request_id,
+            tool_name=STATUS_TOOL_NAME,
+            status=(
+                ToolRunStatus.CONFIRMATION_REQUIRED
+            ),
+            summary=(
+                "Esta herramienta requiere confirmación "
+                "en cada uso."
+            ),
+            confirmation_expires_at=expires_at,
+            started_at=now,
+            completed_at=now,
+        )
+    )
+
+    monkeypatch.setattr(
+        orchestrator_module,
+        "ollama_client",
+        fake_ollama,
+    )
+    monkeypatch.setattr(
+        orchestrator_module,
+        "tool_runtime",
+        fake_runtime,
+    )
+
+    response = asyncio.run(
+        ConversationOrchestrator().chat(
+            build_message(
+                "Consulta el estado actual de tus componentes."
+            )
+        )
+    )
+
+    assert "necesita tu confirmación" in response.reply
+    assert response.tool_activity is not None
+    assert (
+        response.tool_activity.status
+        == "confirmation_required"
+    )
+    assert (
+        response.tool_activity.request_id
+        == request_id
+    )
+    assert (
+        response.tool_activity.confirmation_expires_at
+        == expires_at
+    )
+    assert response.tool_activity.verified is False
+    assert len(fake_ollama.calls) == 1

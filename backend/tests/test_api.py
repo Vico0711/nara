@@ -7,6 +7,16 @@ from fastapi.testclient import TestClient
 from app import database
 from app.main import app
 
+from uuid import UUID, uuid4
+
+import app.main as main_module
+
+from app.tools.runtime import (
+    ToolConfirmationNotFoundError,
+    ToolRunResult,
+    ToolRunStatus,
+)
+
 
 AVAILABLE_READ_ONLY_TOOLS = (
     "system.inspect_status",
@@ -15,6 +25,7 @@ AVAILABLE_READ_ONLY_TOOLS = (
     "system.inspect_processes",
     "system.inspect_recent_errors",
     "system.inspect_diagnostics",
+    "applications.inspect_status",
 )
 
 
@@ -175,3 +186,175 @@ def test_rejects_invalid_session_token(
     assert response.json()["detail"] == (
         "La credencial de sesión no es válida."
     )
+
+class FakeConfirmationRuntime:
+    def __init__(
+        self,
+        *,
+        missing: bool = False,
+    ) -> None:
+        self.missing = missing
+        self.calls: list[tuple[UUID, bool]] = []
+
+    async def resolve_confirmation(
+        self,
+        request_id: UUID,
+        *,
+        approved: bool,
+    ) -> ToolRunResult:
+        self.calls.append(
+            (
+                request_id,
+                approved,
+            )
+        )
+
+        if self.missing:
+            raise ToolConfirmationNotFoundError(
+                "La confirmación no existe, ya fue utilizada "
+                "o ha caducado."
+            )
+
+        now = datetime.now(timezone.utc)
+
+        return ToolRunResult(
+            request_id=request_id,
+            tool_name="applications.open",
+            status=(
+                ToolRunStatus.SUCCESS
+                if approved
+                else ToolRunStatus.CANCELLED
+            ),
+            summary=(
+                "La operación fue aprobada."
+                if approved
+                else "La operación fue rechazada."
+            ),
+            started_at=now,
+            completed_at=now,
+        )
+
+
+@pytest.mark.parametrize(
+    (
+        "approved",
+        "expected_status",
+    ),
+    [
+        (
+            True,
+            "success",
+        ),
+        (
+            False,
+            "cancelled",
+        ),
+    ],
+)
+def test_resolves_tool_confirmation(
+    client: TestClient,
+    monkeypatch,
+    approved: bool,
+    expected_status: str,
+) -> None:
+    fake_runtime = FakeConfirmationRuntime()
+
+    monkeypatch.setattr(
+        main_module,
+        "tool_runtime",
+        fake_runtime,
+    )
+
+    request_id = uuid4()
+
+    response = client.post(
+        f"/tools/confirmations/{request_id}",
+        json={
+            "approved": approved,
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["request_id"] == str(
+        request_id
+    )
+    assert response.json()["status"] == expected_status
+    assert fake_runtime.calls == [
+        (
+            request_id,
+            approved,
+        )
+    ]
+
+
+def test_rejects_unknown_or_expired_confirmation(
+    client: TestClient,
+    monkeypatch,
+) -> None:
+    fake_runtime = FakeConfirmationRuntime(
+        missing=True
+    )
+
+    monkeypatch.setattr(
+        main_module,
+        "tool_runtime",
+        fake_runtime,
+    )
+
+    request_id = uuid4()
+
+    response = client.post(
+        f"/tools/confirmations/{request_id}",
+        json={
+            "approved": True,
+        },
+    )
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == (
+        "La confirmación no existe, ya fue utilizada "
+        "o ha caducado."
+    )
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {
+            "approved": "yes",
+        },
+        {
+            "approved": 1,
+        },
+        {
+            "approved": True,
+            "unexpected": "value",
+        },
+    ],
+)
+def test_rejects_invalid_confirmation_body(
+    client: TestClient,
+    body: dict,
+) -> None:
+    response = client.post(
+        f"/tools/confirmations/{uuid4()}",
+        json=body,
+    )
+
+    assert response.status_code == 422
+
+
+def test_confirmation_endpoint_requires_session(
+    client: TestClient,
+) -> None:
+    response = client.post(
+        f"/tools/confirmations/{uuid4()}",
+        headers={
+            "X-NARA-Session": "invalid",
+        },
+        json={
+            "approved": True,
+        },
+    )
+
+    assert response.status_code == 401

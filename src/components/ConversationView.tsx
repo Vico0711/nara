@@ -1,15 +1,25 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import {
+    useEffect,
+    useRef,
+    useState,
+    type FormEvent,
+} from "react";
 import {
     AlertTriangle,
+    Check,
     LoaderCircle,
     Send,
     ShieldCheck,
+    ShieldQuestion,
+    X,
 } from "lucide-react";
 
 import {
+    resolveToolConfirmation,
     sendChatMessage,
     type ChatToolActivity,
     type ConversationMessagePayload,
+    type ToolRunResult,
 } from "../services/naraCore";
 
 interface ConversationViewProps {
@@ -45,33 +55,135 @@ function getToolDisplayName(toolName: string): string {
         case "system.inspect_diagnostics":
             return "Autoanálisis del sistema";
 
+        case "applications.inspect_status":
+            return "Aplicaciones autorizadas";
+
+        case "applications.open":
+            return "Abrir aplicación";
+
         default:
             return "Herramienta supervisada";
     }
 }
 
+function getActivityLabel(
+    activity: ChatToolActivity,
+): string {
+    if (activity.status === "confirmation_required") {
+        return "Confirmación requerida";
+    }
+
+    if (activity.status === "cancelled") {
+        return "Cancelado";
+    }
+
+    if (activity.status === "rejected") {
+        return "Rechazado";
+    }
+
+    if (activity.verified) {
+        return "Verificado";
+    }
+
+    return "No verificado";
+}
+
+function getConfirmationReply(
+    result: ToolRunResult,
+): string {
+    switch (result.status) {
+        case "success":
+            return (
+                "La operación confirmada se completó "
+                + "correctamente y su resultado fue verificado."
+            );
+
+        case "cancelled":
+            return (
+                "La operación fue cancelada. "
+                + "No se realizaron cambios."
+            );
+
+        case "rejected":
+            return (
+                "La operación fue bloqueada por las reglas "
+                + "de seguridad de NARA."
+            );
+
+        case "failure":
+            return (
+                "No fue posible completar la operación "
+                + `confirmada. ${result.summary}`
+            );
+
+        case "confirmation_required":
+            return (
+                "La operación continúa esperando una "
+                + "confirmación válida."
+            );
+    }
+}
+
+function getDurationMs(
+    result: ToolRunResult,
+): number | null {
+    const startedAt = Date.parse(result.started_at);
+    const completedAt = Date.parse(result.completed_at);
+
+    if (
+        !Number.isFinite(startedAt) ||
+        !Number.isFinite(completedAt)
+    ) {
+        return null;
+    }
+
+    return Math.max(0, completedAt - startedAt);
+}
+
+function formatConfirmationExpiry(
+    value: string | null,
+): string | null {
+    if (value === null) {
+        return null;
+    }
+
+    const date = new Date(value);
+
+    if (Number.isNaN(date.getTime())) {
+        return null;
+    }
+
+    return date.toLocaleTimeString("es-EC", {
+        hour: "2-digit",
+        minute: "2-digit",
+    });
+}
+
 function NaraPresence() {
     return (
         <div
-        className="nara-presence"
-        role="img"
-        aria-label="Representación visual de NARA mediante nodos"
+            className="nara-presence"
+            role="img"
+            aria-label="Representación visual de NARA mediante nodos"
         >
-        <svg className="presence-network" viewBox="0 0 240 240">
-            <line x1="120" y1="120" x2="120" y2="24" />
-            <line x1="120" y1="120" x2="211" y2="88" />
-            <line x1="120" y1="120" x2="187" y2="199" />
-            <line x1="120" y1="120" x2="53" y2="199" />
-            <line x1="120" y1="120" x2="29" y2="88" />
+            <svg
+                className="presence-network"
+                viewBox="0 0 240 240"
+            >
+                <line x1="120" y1="120" x2="120" y2="24" />
+                <line x1="120" y1="120" x2="211" y2="88" />
+                <line x1="120" y1="120" x2="187" y2="199" />
+                <line x1="120" y1="120" x2="53" y2="199" />
+                <line x1="120" y1="120" x2="29" y2="88" />
 
-            <circle cx="120" cy="24" r="5" />
-            <circle cx="211" cy="88" r="5" />
-            <circle cx="187" cy="199" r="5" />
-            <circle cx="53" cy="199" r="5" />
-            <circle cx="29" cy="88" r="5" />
-        </svg>
+                <circle cx="120" cy="24" r="5" />
+                <circle cx="211" cy="88" r="5" />
+                <circle cx="187" cy="199" r="5" />
+                <circle cx="53" cy="199" r="5" />
+                <circle cx="29" cy="88" r="5" />
+            </svg>
 
-        <div className="presence-core">N</div>
+            <div className="presence-core">N</div>
         </div>
     );
 }
@@ -79,220 +191,496 @@ function NaraPresence() {
 export function ConversationView({
     coreConnected,
     ollamaReady,
-    }: ConversationViewProps) {
+}: ConversationViewProps) {
     const [messages, setMessages] = useState<ChatMessage[]>([]);
     const [draft, setDraft] = useState("");
     const [isThinking, setIsThinking] = useState(false);
+    const [
+        resolvingRequestId,
+        setResolvingRequestId,
+    ] = useState<string | null>(null);
     const messagesRef = useRef<HTMLDivElement>(null);
 
-    const canChat = coreConnected && ollamaReady && !isThinking;
+    const isBusy = (
+        isThinking ||
+        resolvingRequestId !== null
+    );
+    const canChat = (
+        coreConnected &&
+        ollamaReady &&
+        !isBusy
+    );
 
     useEffect(() => {
         messagesRef.current?.scrollTo({
-        top: messagesRef.current.scrollHeight,
-        behavior: "smooth",
+            top: messagesRef.current.scrollHeight,
+            behavior: "smooth",
         });
-    }, [messages, isThinking]);
+    }, [messages, isThinking, resolvingRequestId]);
 
-    async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+    async function handleSubmit(
+        event: FormEvent<HTMLFormElement>,
+    ) {
+        event.preventDefault();
 
-    const message = draft.trim();
+        const message = draft.trim();
 
-    if (!message || !canChat) {
-        return;
-    }
-
-    const userMessage: ChatMessage = {
-        id: crypto.randomUUID(),
-        role: "user",
-        content: message,
-    };
-
-    const nextMessages = [...messages, userMessage];
-
-    setMessages(nextMessages);
-    setDraft("");
-    setIsThinking(true);
-
-    const contextMessages: ConversationMessagePayload[] = nextMessages
-        .flatMap((item) => {
-        if (item.role === "user" || item.role === "assistant") {
-            return [
-            {
-                role: item.role,
-                content: item.content,
-            },
-            ];
+        if (!message || !canChat) {
+            return;
         }
 
-        return [];
-        })
-        .slice(-12);
-
-    try {
-        const response = await sendChatMessage(contextMessages);
-
-        setMessages((current) => [
-        ...current,
-        {
+        const userMessage: ChatMessage = {
             id: crypto.randomUUID(),
-            role: "assistant",
-            content: response.reply,
-            durationMs: response.duration_ms,
-            toolActivity: response.tool_activity,
-        },
-        ]);
-    } catch (error) {
-        const content =
-        error instanceof Error
-            ? error.message
-            : "Ocurrió un error inesperado al hablar con NARA";
+            role: "user",
+            content: message,
+        };
 
-        setMessages((current) => [
-        ...current,
-        {
-            id: crypto.randomUUID(),
-            role: "error",
-            content,
-        },
-        ]);
-    } finally {
-        setIsThinking(false);
+        const nextMessages = [
+            ...messages,
+            userMessage,
+        ];
+
+        setMessages(nextMessages);
+        setDraft("");
+        setIsThinking(true);
+
+        const contextMessages: ConversationMessagePayload[] = (
+            nextMessages
+                .flatMap((item) => {
+                    if (
+                        item.role === "user" ||
+                        item.role === "assistant"
+                    ) {
+                        return [
+                            {
+                                role: item.role,
+                                content: item.content,
+                            },
+                        ];
+                    }
+
+                    return [];
+                })
+                .slice(-12)
+        );
+
+        try {
+            const response = await sendChatMessage(
+                contextMessages
+            );
+
+            setMessages((current) => [
+                ...current,
+                {
+                    id: crypto.randomUUID(),
+                    role: "assistant",
+                    content: response.reply,
+                    durationMs: response.duration_ms,
+                    toolActivity: response.tool_activity,
+                },
+            ]);
+        } catch (error) {
+            const content = (
+                error instanceof Error
+                    ? error.message
+                    : (
+                        "Ocurrió un error inesperado "
+                        + "al hablar con NARA"
+                    )
+            );
+
+            setMessages((current) => [
+                ...current,
+                {
+                    id: crypto.randomUUID(),
+                    role: "error",
+                    content,
+                },
+            ]);
+        } finally {
+            setIsThinking(false);
+        }
     }
+
+    async function handleConfirmation(
+        messageId: string,
+        activity: ChatToolActivity,
+        approved: boolean,
+    ) {
+        if (
+            activity.request_id === null ||
+            resolvingRequestId !== null
+        ) {
+            return;
+        }
+
+        const requestId = activity.request_id;
+
+        setResolvingRequestId(requestId);
+
+        try {
+            const result = await resolveToolConfirmation(
+                requestId,
+                approved,
+            );
+            const verification = result.verification;
+            const resolvedActivity: ChatToolActivity = {
+                tool_name: result.tool_name,
+                status: result.status,
+                verified: (
+                    verification?.passed ?? false
+                ),
+                summary: (
+                    verification?.summary ??
+                    result.summary
+                ),
+                request_id: result.request_id,
+                confirmation_expires_at: null,
+            };
+
+            setMessages((current) => [
+                ...current.map((message) => {
+                    if (message.id !== messageId) {
+                        return message;
+                    }
+
+                    return {
+                        ...message,
+                        toolActivity: resolvedActivity,
+                    };
+                }),
+                {
+                    id: crypto.randomUUID(),
+                    role: "assistant",
+                    content: getConfirmationReply(result),
+                    durationMs: getDurationMs(result),
+                },
+            ]);
+        } catch (error) {
+            const content = (
+                error instanceof Error
+                    ? error.message
+                    : (
+                        "No fue posible resolver "
+                        + "la confirmación"
+                    )
+            );
+
+            setMessages((current) => [
+                ...current,
+                {
+                    id: crypto.randomUUID(),
+                    role: "error",
+                    content,
+                },
+            ]);
+        } finally {
+            setResolvingRequestId(null);
+        }
     }
 
     const placeholder = !coreConnected
         ? "Inicia el núcleo local para continuar..."
         : !ollamaReady
-        ? "Esperando la conexión con Ollama..."
-        : isThinking
-            ? "NARA está procesando tu mensaje..."
-            : "Escribe un mensaje para NARA...";
+            ? "Esperando la conexión con Ollama..."
+            : isThinking
+                ? "NARA está procesando tu mensaje..."
+                : resolvingRequestId !== null
+                    ? "Resolviendo la confirmación..."
+                    : "Escribe un mensaje para NARA...";
 
     return (
         <section className="conversation-view">
-        {messages.length === 0 ? (
-            <div className="welcome-content">
-            <NaraPresence />
+            {messages.length === 0 ? (
+                <div className="welcome-content">
+                    <NaraPresence />
 
-            <p className="assistant-name">NARA</p>
-            <h2>La conversación está preparada.</h2>
-            <p>
-                Puedes iniciar la primera sesión desde la interfaz. NARA responderá
-                utilizando el modelo local instalado en tu equipo.
-            </p>
+                    <p className="assistant-name">NARA</p>
+                    <h2>La conversación está preparada.</h2>
+                    <p>
+                        Puedes iniciar la primera sesión desde
+                        la interfaz. NARA responderá utilizando
+                        el modelo local instalado en tu equipo.
+                    </p>
 
-            <div className="capability-list">
-                <span>Procesamiento local</span>
-                <span>Modelo llama3.1</span>
-                <span>Sin memoria persistente</span>
-            </div>
-            </div>
-        ) : (
-            <div className="messages" ref={messagesRef}>
-            {messages.map((message) => (
-                <article
-                key={message.id}
-                className={`message ${message.role}`}
-                >
-                <div className="message-author">
-                    {message.role === "user"
-                    ? "ADRIÁN"
-                    : message.role === "assistant"
-                        ? "NARA"
-                        : "ERROR"}
-                </div>
-
-                <p>{message.content}</p>
-
-                {message.role === "assistant" &&
-                    message.toolActivity != null && (
-                    <div
-                        className={`message-tool-activity ${
-                            message.toolActivity.verified
-                                ? "verified"
-                                : "unverified"
-                        }`}
-                        title={message.toolActivity.summary}
-                    >
-                        {message.toolActivity.verified ? (
-                            <ShieldCheck size={15} aria-hidden="true" />
-                        ) : (
-                            <AlertTriangle size={15} aria-hidden="true" />
-                        )}
-
-                        <span>
-                            {getToolDisplayName(
-                                message.toolActivity.tool_name,
-                            )}
-                        </span>
-
-                        <strong>
-                            {message.toolActivity.verified
-                                ? "Verificado"
-                                : "No verificado"}
-                        </strong>
+                    <div className="capability-list">
+                        <span>Procesamiento local</span>
+                        <span>Modelo llama3.1</span>
+                        <span>Sin memoria persistente</span>
                     </div>
-                )}
+                </div>
+            ) : (
+                <div
+                    className="messages"
+                    ref={messagesRef}
+                >
+                    {messages.map((message) => {
+                        const activity = (
+                            message.toolActivity
+                        );
+                        const confirmationPending = (
+                            activity?.status
+                            === "confirmation_required"
+                        );
+                        const resolvingThis = (
+                            activity?.request_id != null &&
+                            activity.request_id
+                            === resolvingRequestId
+                        );
+                        const expiresAt = (
+                            activity
+                                ? formatConfirmationExpiry(
+                                    activity
+                                        .confirmation_expires_at,
+                                )
+                                : null
+                        );
 
-                {message.role === "assistant" &&
-                    typeof message.durationMs === "number" && (
-                    <span className="message-duration">
-                        {(message.durationMs / 1000).toFixed(1)} s
-                    </span>
+                        return (
+                            <article
+                                key={message.id}
+                                className={
+                                    `message ${message.role}`
+                                }
+                            >
+                                <div className="message-author">
+                                    {message.role === "user"
+                                        ? "ADRIÁN"
+                                        : message.role
+                                            === "assistant"
+                                            ? "NARA"
+                                            : "ERROR"}
+                                </div>
+
+                                <p>{message.content}</p>
+
+                                {message.role === "assistant" &&
+                                    activity != null && (
+                                    <>
+                                        <div
+                                            className={
+                                                `message-tool-activity ${
+                                                    confirmationPending
+                                                        ? "pending"
+                                                        : activity
+                                                            .verified
+                                                            ? "verified"
+                                                            : "unverified"
+                                                }`
+                                            }
+                                            title={
+                                                activity.summary
+                                            }
+                                        >
+                                            {confirmationPending ? (
+                                                <ShieldQuestion
+                                                    size={15}
+                                                    aria-hidden="true"
+                                                />
+                                            ) : activity.verified ? (
+                                                <ShieldCheck
+                                                    size={15}
+                                                    aria-hidden="true"
+                                                />
+                                            ) : (
+                                                <AlertTriangle
+                                                    size={15}
+                                                    aria-hidden="true"
+                                                />
+                                            )}
+
+                                            <span>
+                                                {getToolDisplayName(
+                                                    activity
+                                                        .tool_name,
+                                                )}
+                                            </span>
+
+                                            <strong>
+                                                {getActivityLabel(
+                                                    activity,
+                                                )}
+                                            </strong>
+                                        </div>
+
+                                        {confirmationPending &&
+                                            activity.request_id != null && (
+                                            <div
+                                                className={
+                                                    "message-confirmation"
+                                                }
+                                                aria-live="polite"
+                                            >
+                                                {expiresAt != null && (
+                                                    <span>
+                                                        Disponible hasta
+                                                        {" "}
+                                                        {expiresAt}
+                                                    </span>
+                                                )}
+
+                                                <div
+                                                    className={
+                                                        "confirmation-actions"
+                                                    }
+                                                >
+                                                    <button
+                                                        type="button"
+                                                        className="reject"
+                                                        disabled={
+                                                            resolvingRequestId
+                                                            !== null
+                                                        }
+                                                        onClick={() => {
+                                                            void handleConfirmation(
+                                                                message.id,
+                                                                activity,
+                                                                false,
+                                                            );
+                                                        }}
+                                                    >
+                                                        <X
+                                                            size={15}
+                                                            aria-hidden="true"
+                                                        />
+                                                        Rechazar
+                                                    </button>
+
+                                                    <button
+                                                        type="button"
+                                                        className="approve"
+                                                        disabled={
+                                                            resolvingRequestId
+                                                            !== null
+                                                        }
+                                                        onClick={() => {
+                                                            void handleConfirmation(
+                                                                message.id,
+                                                                activity,
+                                                                true,
+                                                            );
+                                                        }}
+                                                    >
+                                                        {resolvingThis ? (
+                                                            <LoaderCircle
+                                                                className={
+                                                                    "loading-icon"
+                                                                }
+                                                                size={15}
+                                                                aria-hidden={
+                                                                    "true"
+                                                                }
+                                                            />
+                                                        ) : (
+                                                            <Check
+                                                                size={15}
+                                                                aria-hidden={
+                                                                    "true"
+                                                                }
+                                                            />
+                                                        )}
+                                                        {resolvingThis
+                                                            ? "Procesando"
+                                                            : "Aprobar"}
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        )}
+                                    </>
+                                )}
+
+                                {message.role === "assistant" &&
+                                    typeof message.durationMs
+                                    === "number" && (
+                                    <span
+                                        className="message-duration"
+                                    >
+                                        {(
+                                            message.durationMs /
+                                            1000
+                                        ).toFixed(1)} s
+                                    </span>
+                                )}
+
+                                {message.role === "error" && (
+                                    <AlertTriangle
+                                        size={16}
+                                        aria-hidden="true"
+                                    />
+                                )}
+                            </article>
+                        );
+                    })}
+
+                    {isThinking && (
+                        <div
+                            className="thinking-message"
+                            aria-live="polite"
+                        >
+                            <LoaderCircle size={17} />
+                            NARA está pensando…
+                        </div>
                     )}
-
-                {message.role === "error" && (
-                    <AlertTriangle size={16} aria-hidden="true" />
-                )}
-                </article>
-            ))}
-
-            {isThinking && (
-                <div className="thinking-message" aria-live="polite">
-                <LoaderCircle size={17} />
-                NARA está pensando…
                 </div>
             )}
+
+            <div className="composer-area">
+                <form
+                    className="composer"
+                    onSubmit={handleSubmit}
+                >
+                    <textarea
+                        aria-label="Mensaje para NARA"
+                        placeholder={placeholder}
+                        rows={2}
+                        value={draft}
+                        disabled={
+                            !coreConnected ||
+                            !ollamaReady ||
+                            isBusy
+                        }
+                        onChange={(event) => {
+                            setDraft(
+                                event.currentTarget.value
+                            );
+                        }}
+                        onKeyDown={(event) => {
+                            if (
+                                event.key === "Enter" &&
+                                !event.shiftKey
+                            ) {
+                                event.preventDefault();
+                                event.currentTarget.form
+                                    ?.requestSubmit();
+                            }
+                        }}
+                    />
+
+                    <button
+                        type="submit"
+                        disabled={
+                            !canChat ||
+                            !draft.trim()
+                        }
+                        aria-label="Enviar mensaje"
+                        title="Enviar mensaje"
+                    >
+                        {isBusy ? (
+                            <LoaderCircle
+                                className="loading-icon"
+                                size={19}
+                            />
+                        ) : (
+                            <Send size={19} />
+                        )}
+                    </button>
+                </form>
+
+                <p className="composer-note">
+                    Contexto temporal de hasta 12 mensajes ·
+                    No se guarda al cerrar NARA
+                </p>
             </div>
-        )}
-
-        <div className="composer-area">
-            <form className="composer" onSubmit={handleSubmit}>
-            <textarea
-                aria-label="Mensaje para NARA"
-                placeholder={placeholder}
-                rows={2}
-                value={draft}
-                disabled={!coreConnected || !ollamaReady || isThinking}
-                onChange={(event) => setDraft(event.currentTarget.value)}
-                onKeyDown={(event) => {
-                if (event.key === "Enter" && !event.shiftKey) {
-                    event.preventDefault();
-                    event.currentTarget.form?.requestSubmit();
-                }
-                }}
-            />
-
-            <button
-                type="submit"
-                disabled={!canChat || !draft.trim()}
-                aria-label="Enviar mensaje"
-                title="Enviar mensaje"
-            >
-                {isThinking ? (
-                <LoaderCircle className="loading-icon" size={19} />
-                ) : (
-                <Send size={19} />
-                )}
-            </button>
-            </form>
-
-            <p className="composer-note">
-            Contexto temporal de hasta 12 mensajes · No se guarda al cerrar NARA
-            </p>
-        </div>
         </section>
     );
 }

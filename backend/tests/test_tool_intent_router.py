@@ -1,5 +1,6 @@
 from app.schemas import ConversationMessage
 from app.tool_intent_router import (
+    APPLICATION_STATUS_TOOL_NAME,
     SYSTEM_GPU_TOOL_NAME,
     SYSTEM_RESOURCES_TOOL_NAME,
     SYSTEM_STATUS_TOOL_NAME,
@@ -440,3 +441,69 @@ def test_simple_component_status_remains_specific() -> None:
     assert selected == (
         SYSTEM_STATUS_TOOL_NAME,
     )
+
+def test_selects_authorized_application_status() -> None:
+    selected = select_tool_names(
+        build_messages(
+            "Consulta cuáles aplicaciones autorizadas "
+            "están en ejecución."
+        )
+    )
+
+    assert selected == (
+        APPLICATION_STATUS_TOOL_NAME,
+    )
+
+
+def test_selects_named_application_status() -> None:
+    selected = select_tool_names(
+        build_messages(
+            "Comprueba si Visual Studio Code está abierto."
+        )
+    )
+
+    assert selected == (
+        APPLICATION_STATUS_TOOL_NAME,
+    )
+
+
+def test_selects_application_status_question() -> None:
+    selected = select_tool_names(
+        build_messages(
+            "¿Qué aplicaciones autorizadas están abiertas?"
+        )
+    )
+
+    assert selected == (
+        APPLICATION_STATUS_TOOL_NAME,
+    )
+
+
+def test_ignores_application_explanation() -> None:
+    selected = select_tool_names(
+        build_messages(
+            "Explícame qué es una aplicación autorizada."
+        )
+    )
+
+    assert selected == ()
+
+
+def test_ignores_application_capability_question() -> None:
+    selected = select_tool_names(
+        build_messages(
+            "¿Qué aplicaciones autorizadas puedes abrir?"
+        )
+    )
+
+    assert selected == ()
+
+
+def test_does_not_route_application_open_command() -> None:
+    selected = select_tool_names(
+        build_messages(
+            "Abre la calculadora."
+        )
+    )
+
+    assert selected == ()

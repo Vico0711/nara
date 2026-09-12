@@ -193,3 +193,33 @@ def test_persistent_permission_round_trip(
             "test_permission",
             "allow_session",
         )
+
+def test_explicit_confirmation_allows_always_tool() -> None:
+    contract = build_contract(
+        confirmation_mode=ConfirmationMode.ALWAYS,
+        risk_level=ToolRiskLevel.HIGH,
+    )
+
+    decision = create_engine().evaluate(
+        contract,
+        confirmed=True,
+    )
+
+    assert decision.status == PermissionDecisionStatus.ALLOWED
+    assert "confirmó" in decision.reason
+
+
+def test_explicit_deny_overrides_confirmation() -> None:
+    contract = build_contract(
+        confirmation_mode=ConfirmationMode.ALWAYS,
+        risk_level=ToolRiskLevel.HIGH,
+    )
+
+    decision = create_engine(
+        PermissionPolicy.DENY
+    ).evaluate(
+        contract,
+        confirmed=True,
+    )
+
+    assert decision.status == PermissionDecisionStatus.DENIED

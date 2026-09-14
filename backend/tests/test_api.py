@@ -28,6 +28,14 @@ AVAILABLE_READ_ONLY_TOOLS = (
     "applications.inspect_status",
 )
 
+AVAILABLE_CONFIRMATION_TOOLS = (
+    "applications.open",
+)
+
+AVAILABLE_TOOLS = (
+    *AVAILABLE_READ_ONLY_TOOLS,
+    *AVAILABLE_CONFIRMATION_TOOLS,
+)
 
 @pytest.fixture
 def client(
@@ -94,7 +102,7 @@ def test_lists_registered_contracts(
     }
 
     assert set(contracts_by_name) == set(
-        AVAILABLE_READ_ONLY_TOOLS
+        AVAILABLE_TOOLS
     )
 
     for tool_name in AVAILABLE_READ_ONLY_TOOLS:
@@ -358,3 +366,40 @@ def test_confirmation_endpoint_requires_session(
     )
 
     assert response.status_code == 401
+
+def test_application_open_requires_confirmation(
+    client: TestClient,
+) -> None:
+    contracts_response = client.get(
+        "/tools/contracts"
+    )
+    contracts = contracts_response.json()
+    contract = next(
+        item
+        for item in contracts
+        if item["name"] == "applications.open"
+    )
+
+    assert contract["availability"] == "available"
+    assert contract["risk_level"] == "low"
+    assert contract["confirmation_mode"] == "always"
+
+    response = client.post(
+        "/tools/supervise",
+        json={
+            "tool_name": "applications.open",
+            "arguments": {
+                "application_id": "notepad",
+            },
+            "requested_by": "user",
+            "created_at": datetime.now(
+                timezone.utc
+            ).isoformat(),
+        },
+    )
+
+    assert response.status_code == 200
+    assert (
+        response.json()["status"]
+        == "confirmation_required"
+    )

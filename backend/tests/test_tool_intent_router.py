@@ -7,6 +7,8 @@ from app.tool_intent_router import (
     SYSTEM_PROCESSES_TOOL_NAME,
     SYSTEM_RECENT_ERRORS_TOOL_NAME,
     SYSTEM_DIAGNOSTICS_TOOL_NAME,
+    APPLICATION_OPEN_TOOL_NAME,
+    requested_application_id,
     select_tool_names,
 )
 
@@ -499,11 +501,60 @@ def test_ignores_application_capability_question() -> None:
     assert selected == ()
 
 
-def test_does_not_route_application_open_command() -> None:
+def test_selects_application_open_command() -> None:
+    message = "Abre la calculadora."
+
+    selected = select_tool_names(
+        build_messages(message)
+    )
+
+    assert selected == (
+        APPLICATION_OPEN_TOOL_NAME,
+    )
+    assert (
+        requested_application_id(message)
+        == "calculator"
+    )
+
+def test_selects_polite_application_open_request(
+) -> None:
+    message = (
+        "¿Podrías abrir el Bloc de notas, por favor?"
+    )
+
+    selected = select_tool_names(
+        build_messages(message)
+    )
+
+    assert selected == (
+        APPLICATION_OPEN_TOOL_NAME,
+    )
+    assert (
+        requested_application_id(message)
+        == "notepad"
+    )
+
+
+def test_ignores_application_open_instructions(
+) -> None:
     selected = select_tool_names(
         build_messages(
-            "Abre la calculadora."
+            "Explícame cómo abrir Opera."
         )
     )
 
     assert selected == ()
+
+
+def test_rejects_multiple_application_targets(
+) -> None:
+    message = (
+        "Abre Visual Studio Code y la calculadora."
+    )
+
+    selected = select_tool_names(
+        build_messages(message)
+    )
+
+    assert selected == ()
+    assert requested_application_id(message) is None

@@ -50,6 +50,18 @@ export interface ToolRunResult {
     completed_at: string;
 }
 
+export interface ApplicationOpenData {
+    captured_at: string;
+    application_id: string;
+    display_name: string;
+    launch_accepted: boolean;
+    was_running: boolean;
+    running_after: boolean;
+    process_count_before: number;
+    process_count_after: number;
+    access_denied_count: number;
+}
+
 export interface SystemStatusData {
     core_online: boolean;
     ollama_online: boolean;
@@ -324,6 +336,29 @@ function isToolVerification(
     );
 }
 
+export function isApplicationOpenData(
+    value: unknown,
+): value is ApplicationOpenData {
+    return (
+        isRecord(value) &&
+        typeof value.captured_at === "string" &&
+        typeof value.application_id === "string" &&
+        typeof value.display_name === "string" &&
+        typeof value.launch_accepted === "boolean" &&
+        typeof value.was_running === "boolean" &&
+        typeof value.running_after === "boolean" &&
+        typeof value.process_count_before === "number" &&
+        Number.isInteger(value.process_count_before) &&
+        value.process_count_before >= 0 &&
+        typeof value.process_count_after === "number" &&
+        Number.isInteger(value.process_count_after) &&
+        value.process_count_after >= 0 &&
+        typeof value.access_denied_count === "number" &&
+        Number.isInteger(value.access_denied_count) &&
+        value.access_denied_count >= 0
+    );
+}
+
 function isToolRunResult(
     value: unknown,
 ): value is ToolRunResult {
@@ -335,7 +370,11 @@ function isToolRunResult(
         typeof value.summary === "string" &&
         (
             value.data === null ||
-            isRecord(value.data)
+            (
+                value.tool_name === "applications.open"
+                    ? isApplicationOpenData(value.data)
+                    : isRecord(value.data)
+            )
         ) &&
         (
             value.verification === null ||

@@ -802,3 +802,88 @@ tool_registry.register(
         },
     )
 )
+
+tool_registry.register(
+    ToolContract(
+        name="applications.open",
+        display_name="Abrir aplicación autorizada",
+        description=(
+            "Solicita a Windows abrir exclusivamente una "
+            "aplicación incluida en el catálogo autorizado."
+        ),
+        version="0.1.0",
+        capability="applications",
+        action="open",
+        risk_level=ToolRiskLevel.LOW,
+        confirmation_mode=ConfirmationMode.ALWAYS,
+        availability=ToolAvailability.AVAILABLE,
+        timeout_seconds=10,
+        input_schema={
+            "type": "object",
+            "properties": {
+                "application_id": {
+                    "enum": [
+                        application.application_id
+                        for application
+                        in AUTHORIZED_APPLICATIONS
+                    ]
+                },
+            },
+            "required": ["application_id"],
+            "additionalProperties": False,
+        },
+        output_schema={
+            "type": "object",
+            "properties": {
+                "captured_at": {
+                    "type": "string",
+                    "minLength": 1,
+                },
+                "application_id": {
+                    "enum": [
+                        application.application_id
+                        for application
+                        in AUTHORIZED_APPLICATIONS
+                    ]
+                },
+                "display_name": {
+                    "type": "string",
+                    "minLength": 1,
+                },
+                "launch_accepted": {
+                    "type": "boolean",
+                },
+                "was_running": {
+                    "type": "boolean",
+                },
+                "running_after": {
+                    "type": "boolean",
+                },
+                "process_count_before": {
+                    "type": "integer",
+                    "minimum": 0,
+                },
+                "process_count_after": {
+                    "type": "integer",
+                    "minimum": 0,
+                },
+                "access_denied_count": {
+                    "type": "integer",
+                    "minimum": 0,
+                },
+            },
+            "required": [
+                "captured_at",
+                "application_id",
+                "display_name",
+                "launch_accepted",
+                "was_running",
+                "running_after",
+                "process_count_before",
+                "process_count_after",
+                "access_denied_count",
+            ],
+            "additionalProperties": False,
+        },
+    )
+)

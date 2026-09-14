@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 
 import {
+    isApplicationOpenData,
     resolveToolConfirmation,
     sendChatMessage,
     type ChatToolActivity,
@@ -73,12 +74,27 @@ function getActivityLabel(
         return "Confirmación requerida";
     }
 
+    if (
+        activity.tool_name === "applications.open" &&
+        activity.status === "cancelled"
+    ) {
+        return "Rechazada";
+    }
+
     if (activity.status === "cancelled") {
         return "Cancelado";
     }
 
     if (activity.status === "rejected") {
-        return "Rechazado";
+        return "Bloqueado";
+    }
+
+    if (
+        activity.tool_name === "applications.open" &&
+        activity.status === "success" &&
+        activity.verified
+    ) {
+        return "Ejecutada · verificada";
     }
 
     if (activity.verified) {
@@ -88,38 +104,95 @@ function getActivityLabel(
     return "No verificado";
 }
 
+function formatDetectedProcesses(
+    processCount: number,
+): string {
+    if (processCount === 1) {
+        return "1 proceso autorizado en ejecución";
+    }
+
+    return (
+        `${processCount} procesos autorizados ` +
+        "en ejecución"
+    );
+}
+
+
+function getApplicationOpenReply(
+    result: ToolRunResult,
+): string | null {
+    if (
+        result.tool_name !== "applications.open" ||
+        result.status !== "success" ||
+        result.verification?.passed !== true ||
+        !isApplicationOpenData(result.data)
+    ) {
+        return null;
+    }
+
+    const data = result.data;
+    const processDescription = (
+        formatDetectedProcesses(
+            data.process_count_after,
+        )
+    );
+
+    if (data.was_running) {
+        return (
+            `${data.display_name} ya estaba en ejecución. ` +
+            "Windows aceptó la solicitud de apertura y " +
+            `se verificaron ${processDescription}.`
+        );
+    }
+
+    return (
+        `La apertura de «${data.display_name}» ` +
+        "se completó correctamente. Windows aceptó " +
+        "la solicitud y se verificó " +
+        `${processDescription}.`
+    );
+}
+
 function getConfirmationReply(
     result: ToolRunResult,
 ): string {
     switch (result.status) {
-        case "success":
-            return (
-                "La operación confirmada se completó "
-                + "correctamente y su resultado fue verificado."
+        case "success": {
+            const applicationReply = (
+                getApplicationOpenReply(result)
             );
+
+            if (applicationReply !== null) {
+                return applicationReply;
+            }
+
+            return (
+                "La operación confirmada se completó " +
+                "correctamente y su resultado fue verificado."
+            );
+        }
 
         case "cancelled":
             return (
-                "La operación fue cancelada. "
-                + "No se realizaron cambios."
+                "La operación fue rechazada y no se ejecutó."
             );
 
         case "rejected":
             return (
-                "La operación fue bloqueada por las reglas "
-                + "de seguridad de NARA."
+                "La operación fue bloqueada por las reglas " +
+                "de seguridad de NARA."
             );
 
         case "failure":
             return (
-                "No fue posible completar la operación "
-                + `confirmada. ${result.summary}`
+                "No fue posible completar la operación " +
+                `confirmada. ${result.summary}`
             );
 
         case "confirmation_required":
             return (
-                "La operación continúa esperando una "
-                + "confirmación válida."
+                "La operación continúa esperando una " +
+                "confirmación válida."
             );
     }
 }

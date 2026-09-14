@@ -21,7 +21,12 @@ from .tools.runtime import (
     tool_runtime,
 )
 
-from .tool_intent_router import select_tool_names
+from .config import AUTHORIZED_APPLICATIONS
+
+from .tool_intent_router import (
+    requested_application_id,
+    select_tool_names,
+)
 
 MAX_TOOL_CALLS_PER_MESSAGE = 1
 
@@ -40,6 +45,7 @@ SYSTEM_DIAGNOSTICS_TOOL_NAME = (
 APPLICATION_STATUS_TOOL_NAME = (
     "applications.inspect_status"
 )
+APPLICATION_OPEN_TOOL_NAME = "applications.open"
 
 DIAGNOSTIC_CHECK_NAMES = {
     "status": "Componentes básicos",
@@ -1217,6 +1223,18 @@ def _tool_activity(
         ),
     )
 
+def _application_display_name(
+    application_id: str,
+) -> str | None:
+    for application in AUTHORIZED_APPLICATIONS:
+        if (
+            application.application_id
+            == application_id
+        ):
+            return application.display_name
+
+    return None
+
 class ConversationOrchestrator:
     async def chat(
         self,
@@ -1278,7 +1296,7 @@ class ConversationOrchestrator:
             )
 
         call = first_turn.tool_calls[0]
-        
+
         if call.name not in selected_tool_names:
             return ChatResponse(
                 reply=(
@@ -1288,6 +1306,35 @@ class ConversationOrchestrator:
                 model=first_turn.model,
                 duration_ms=first_turn.duration_ms,
             )
+
+        latest_message = messages[-1]
+
+        if call.name == APPLICATION_OPEN_TOOL_NAME:
+            expected_application_id = (
+                requested_application_id(
+                    latest_message.content
+                )
+            )
+            proposed_application_id = (
+                call.arguments.get("application_id")
+                if isinstance(call.arguments, dict)
+                else None
+            )
+
+            if (
+                expected_application_id is None
+                or proposed_application_id
+                != expected_application_id
+            ):
+                return ChatResponse(
+                    reply=(
+                        "No ejecuté la apertura porque la "
+                        "aplicación propuesta no coincide con "
+                        "la aplicación que solicitaste."
+                    ),
+                    model=first_turn.model,
+                    duration_ms=first_turn.duration_ms,
+                )
 
         try:
             proposal = ToolCallProposal(
@@ -1313,13 +1360,41 @@ class ConversationOrchestrator:
             result.status
             == ToolRunStatus.CONFIRMATION_REQUIRED
         ):
+            if (
+                result.tool_name
+                == APPLICATION_OPEN_TOOL_NAME
+            ):
+                application_id = call.arguments.get(
+                    "application_id"
+                )
+                display_name = (
+                    _application_display_name(
+                        application_id
+                    )
+                    if isinstance(
+                        application_id,
+                        str,
+                    )
+                    else None
+                )
+
+                reply = (
+                    "La apertura de "
+                    f"{display_name or 'la aplicación'} "
+                    "está preparada, pero necesita tu "
+                    "confirmación antes de ejecutarse. "
+                    "Puedes aprobarla o rechazarla."
+                )
+            else:
+                reply = (
+                    "La operación está preparada, pero "
+                    "necesita tu confirmación antes de "
+                    "ejecutarse. Revisa la solicitud y "
+                    "decide si deseas aprobarla o rechazarla."
+                )
+
             return ChatResponse(
-                reply=(
-                    "La operación está preparada, pero necesita "
-                    "tu confirmación antes de ejecutarse. Revisa "
-                    "la solicitud y decide si deseas aprobarla "
-                    "o rechazarla."
-                ),
+                reply=reply,
                 model=first_turn.model,
                 duration_ms=first_turn.duration_ms,
                 tool_activity=activity,

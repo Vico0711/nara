@@ -27,6 +27,7 @@ DIAGNOSTICS_TOOL_NAME = (
 APPLICATION_STATUS_TOOL_NAME = (
     "applications.inspect_status"
 )
+APPLICATION_OPEN_TOOL_NAME = "applications.open"
 
 class FakeOllamaClient:
     def __init__(
@@ -1445,3 +1446,129 @@ def test_returns_pending_confirmation_to_client(
     )
     assert response.tool_activity.verified is False
     assert len(fake_ollama.calls) == 1
+
+def test_returns_named_application_confirmation(
+    monkeypatch,
+) -> None:
+    now = datetime.now(timezone.utc)
+    request_id = uuid4()
+    expires_at = now + timedelta(minutes=2)
+
+    tool_call = OllamaToolCall(
+        name=APPLICATION_OPEN_TOOL_NAME,
+        arguments={
+            "application_id": "notepad",
+        },
+    )
+    fake_ollama = FakeOllamaClient(
+        [
+            build_turn(
+                content="",
+                duration_ms=5,
+                tool_calls=(tool_call,),
+            )
+        ]
+    )
+    fake_runtime = FakeToolRuntime(
+        ToolRunResult(
+            request_id=request_id,
+            tool_name=APPLICATION_OPEN_TOOL_NAME,
+            status=(
+                ToolRunStatus.CONFIRMATION_REQUIRED
+            ),
+            summary=(
+                "Esta herramienta requiere confirmación "
+                "en cada uso."
+            ),
+            confirmation_expires_at=expires_at,
+            started_at=now,
+            completed_at=now,
+        )
+    )
+
+    monkeypatch.setattr(
+        orchestrator_module,
+        "ollama_client",
+        fake_ollama,
+    )
+    monkeypatch.setattr(
+        orchestrator_module,
+        "tool_runtime",
+        fake_runtime,
+    )
+
+    response = asyncio.run(
+        ConversationOrchestrator().chat(
+            build_message(
+                "Abre el Bloc de notas."
+            )
+        )
+    )
+
+    assert (
+        "La apertura de Bloc de notas "
+        "está preparada"
+        in response.reply
+    )
+    assert "aprobarla o rechazarla" in response.reply
+    assert response.tool_activity is not None
+    assert (
+        response.tool_activity.status
+        == "confirmation_required"
+    )
+    assert (
+        response.tool_activity.request_id
+        == request_id
+    )
+    assert len(fake_runtime.proposals) == 1
+    assert (
+        fake_runtime.proposals[0].arguments
+        == {"application_id": "notepad"}
+    )
+
+
+def test_blocks_different_application_proposed_by_model(
+    monkeypatch,
+) -> None:
+    tool_call = OllamaToolCall(
+        name=APPLICATION_OPEN_TOOL_NAME,
+        arguments={
+            "application_id": "opera_browser",
+        },
+    )
+    fake_ollama = FakeOllamaClient(
+        [
+            build_turn(
+                content="",
+                duration_ms=5,
+                tool_calls=(tool_call,),
+            )
+        ]
+    )
+    fake_runtime = FakeToolRuntime()
+
+    monkeypatch.setattr(
+        orchestrator_module,
+        "ollama_client",
+        fake_ollama,
+    )
+    monkeypatch.setattr(
+        orchestrator_module,
+        "tool_runtime",
+        fake_runtime,
+    )
+
+    response = asyncio.run(
+        ConversationOrchestrator().chat(
+            build_message(
+                "Abre el Bloc de notas."
+            )
+        )
+    )
+
+    assert (
+        "no coincide con la aplicación que solicitaste"
+        in response.reply
+    )
+    assert response.tool_activity is None
+    assert fake_runtime.proposals == []

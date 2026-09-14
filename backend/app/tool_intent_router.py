@@ -1,4 +1,6 @@
 import unicodedata
+import re
+
 from collections.abc import Sequence
 
 from .schemas import ConversationMessage
@@ -17,6 +19,7 @@ SYSTEM_DIAGNOSTICS_TOOL_NAME = (
 APPLICATION_STATUS_TOOL_NAME = (
     "applications.inspect_status"
 )
+APPLICATION_OPEN_TOOL_NAME = "applications.open"
 
 SYSTEM_TARGET_MARKERS = (
     "tu estado",
@@ -256,6 +259,53 @@ APPLICATION_QUERY_MARKERS = (
     "que programas",
 )
 
+APPLICATION_ALIASES = {
+    "visual_studio_code": (
+        "visual studio code",
+        "vs code",
+        "vscode",
+    ),
+    "file_explorer": (
+        "explorador de archivos",
+        "explorador",
+    ),
+    "notepad": (
+        "bloc de notas",
+        "notepad",
+    ),
+    "calculator": (
+        "calculadora",
+    ),
+    "windows_terminal": (
+        "terminal de windows",
+        "windows terminal",
+    ),
+    "opera_browser": (
+        "navegador opera",
+        "opera",
+    ),
+}
+
+APPLICATION_OPEN_ACTION_MARKERS = (
+    "abre",
+    "abras",
+    "abrir",
+    "inicia",
+    "iniciar",
+    "ejecuta",
+    "ejecutar",
+    "lanza",
+    "lanzar",
+)
+
+APPLICATION_OPEN_GUIDANCE_MARKERS = (
+    "como abrir",
+    "como puedo abrir",
+    "como se abre",
+    "explicame como abrir",
+    "instrucciones para abrir",
+)
+
 DIAGNOSTIC_TARGET_MARKERS = (
     "autoanalisis",
     "autodiagnostico",
@@ -317,6 +367,38 @@ def _contains_any(
 ) -> bool:
     return any(marker in text for marker in markers)
 
+def _contains_phrase(
+    text: str,
+    phrase: str,
+) -> bool:
+    pattern = (
+        rf"(?<![a-z0-9])"
+        rf"{re.escape(phrase)}"
+        rf"(?![a-z0-9])"
+    )
+
+    return re.search(pattern, text) is not None
+
+
+def requested_application_id(
+    message: str,
+) -> str | None:
+    normalized = _normalize_text(message)
+    matches = {
+        application_id
+        for application_id, aliases
+        in APPLICATION_ALIASES.items()
+        if any(
+            _contains_phrase(normalized, alias)
+            for alias in aliases
+        )
+    }
+
+    if len(matches) != 1:
+        return None
+
+    return next(iter(matches))
+
 def _is_affirmative_response(message: str) -> bool:
     normalized = _normalize_text(message)
 
@@ -327,14 +409,38 @@ def _is_affirmative_response(message: str) -> bool:
         for marker in AFFIRMATIVE_RESPONSE_MARKERS
     )
 
+def requests_application_open(
+    message: str,
+) -> bool:
+    normalized = _normalize_text(message)
+
+    if _contains_any(
+        normalized,
+        APPLICATION_OPEN_GUIDANCE_MARKERS,
+    ):
+        return False
+
+    application_id = requested_application_id(
+        message
+    )
+    has_open_action = any(
+        _contains_phrase(normalized, marker)
+        for marker in APPLICATION_OPEN_ACTION_MARKERS
+    )
+
+    return (
+        application_id is not None
+        and has_open_action
+    )
+
 def requests_application_status(
     message: str,
 ) -> bool:
     normalized = _normalize_text(message)
 
-    has_target = _contains_any(
-        normalized,
-        APPLICATION_TARGET_MARKERS,
+    has_target = any(
+        _contains_phrase(normalized, marker)
+        for marker in APPLICATION_TARGET_MARKERS
     )
     has_state_context = _contains_any(
         normalized,
@@ -498,6 +604,15 @@ def _select_requested_tool(
 
     if requests_system_gpu(message):
         return (SYSTEM_GPU_TOOL_NAME,)
+
+    if requests_system_gpu(message):
+        return (SYSTEM_GPU_TOOL_NAME,)
+
+    if requests_application_open(message):
+        return (APPLICATION_OPEN_TOOL_NAME,)
+
+    if requests_application_status(message):
+        return (APPLICATION_STATUS_TOOL_NAME,)
 
     if requests_application_status(message):
         return (APPLICATION_STATUS_TOOL_NAME,)

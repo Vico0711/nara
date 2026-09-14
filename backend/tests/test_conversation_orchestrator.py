@@ -28,6 +28,9 @@ APPLICATION_STATUS_TOOL_NAME = (
     "applications.inspect_status"
 )
 APPLICATION_OPEN_TOOL_NAME = "applications.open"
+APPLICATION_FOCUS_TOOL_NAME = (
+    "applications.focus"
+)
 
 class FakeOllamaClient:
     def __init__(
@@ -1572,3 +1575,151 @@ def test_blocks_different_application_proposed_by_model(
     )
     assert response.tool_activity is None
     assert fake_runtime.proposals == []
+
+def test_returns_named_application_focus_confirmation(
+    monkeypatch,
+) -> None:
+    now = datetime.now(timezone.utc)
+    request_id = uuid4()
+    expires_at = now + timedelta(minutes=2)
+
+    tool_call = OllamaToolCall(
+        name=APPLICATION_FOCUS_TOOL_NAME,
+        arguments={
+            "application_id": "notepad",
+        },
+    )
+    fake_ollama = FakeOllamaClient(
+        [
+            build_turn(
+                content="",
+                duration_ms=5,
+                tool_calls=(tool_call,),
+            )
+        ]
+    )
+    fake_runtime = FakeToolRuntime(
+        ToolRunResult(
+            request_id=request_id,
+            tool_name=APPLICATION_FOCUS_TOOL_NAME,
+            status=(
+                ToolRunStatus.CONFIRMATION_REQUIRED
+            ),
+            summary=(
+                "Esta herramienta requiere confirmación "
+                "en cada uso."
+            ),
+            confirmation_expires_at=expires_at,
+            started_at=now,
+            completed_at=now,
+        )
+    )
+
+    monkeypatch.setattr(
+        orchestrator_module,
+        "ollama_client",
+        fake_ollama,
+    )
+    monkeypatch.setattr(
+        orchestrator_module,
+        "tool_runtime",
+        fake_runtime,
+    )
+
+    response = asyncio.run(
+        ConversationOrchestrator().chat(
+            build_message(
+                "Enfoca el Bloc de notas."
+            )
+        )
+    )
+
+    assert (
+        "poner Bloc de notas en primer plano "
+        "está preparada"
+        in response.reply
+    )
+    assert "aprobarla o rechazarla" in response.reply
+    assert response.tool_activity is not None
+    assert (
+        response.tool_activity.status
+        == "confirmation_required"
+    )
+    assert (
+        response.tool_activity.request_id
+        == request_id
+    )
+    assert len(fake_runtime.proposals) == 1
+    assert (
+        fake_runtime.proposals[0].arguments
+        == {"application_id": "notepad"}
+    )
+
+
+def test_blocks_different_focus_application_proposed_by_model(
+    monkeypatch,
+) -> None:
+    tool_call = OllamaToolCall(
+        name=APPLICATION_FOCUS_TOOL_NAME,
+        arguments={
+            "application_id": "opera_browser",
+        },
+    )
+    fake_ollama = FakeOllamaClient(
+        [
+            build_turn(
+                content="",
+                duration_ms=5,
+                tool_calls=(tool_call,),
+            )
+        ]
+    )
+    fake_runtime = FakeToolRuntime()
+
+    monkeypatch.setattr(
+        orchestrator_module,
+        "ollama_client",
+        fake_ollama,
+    )
+    monkeypatch.setattr(
+        orchestrator_module,
+        "tool_runtime",
+        fake_runtime,
+    )
+
+    response = asyncio.run(
+        ConversationOrchestrator().chat(
+            build_message(
+                "Enfoca el Bloc de notas."
+            )
+        )
+    )
+
+    assert (
+        "No ejecuté el enfoque porque "
+        "la aplicación propuesta no coincide"
+        in response.reply
+    )
+    assert response.tool_activity is None
+    assert fake_runtime.proposals == []
+
+
+def test_builds_deterministic_application_focus_reply(
+) -> None:
+    reply = (
+        orchestrator_module
+        ._build_application_focus_reply(
+            {
+                "application_id": "notepad",
+                "display_name": "Bloc de notas",
+                "was_foreground": False,
+                "was_minimized": True,
+                "foreground_after": True,
+            }
+        )
+    )
+
+    assert reply == (
+        "La ventana de Bloc de notas fue restaurada "
+        "y quedó en primer plano."
+    )

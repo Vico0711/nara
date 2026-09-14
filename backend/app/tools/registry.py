@@ -5,34 +5,24 @@ from .contracts import (
     ToolContract,
     ToolRiskLevel,
 )
-
 from ..config import AUTHORIZED_APPLICATIONS
-
-
 class ToolRegistry:
     def __init__(self) -> None:
         self._contracts: dict[str, ToolContract] = {}
-
     def register(self, contract: ToolContract) -> None:
         if contract.name in self._contracts:
             raise ValueError(
                 f"La herramienta '{contract.name}' ya está registrada"
             )
-
         self._contracts[contract.name] = contract
-
     def get(self, name: str) -> ToolContract | None:
         return self._contracts.get(name)
-
     def list_contracts(self) -> list[ToolContract]:
         return sorted(
             self._contracts.values(),
             key=lambda contract: contract.name,
         )
-
-
 tool_registry = ToolRegistry()
-
 tool_registry.register(
     ToolContract(
         name="system.inspect_status",
@@ -69,7 +59,6 @@ tool_registry.register(
         },
     )
 )
-
 tool_registry.register(
     ToolContract(
         name="system.inspect_resources",
@@ -717,7 +706,6 @@ tool_registry.register(
         },
     )
 )
-
 tool_registry.register(
     ToolContract(
         name="applications.inspect_status",
@@ -802,7 +790,6 @@ tool_registry.register(
         },
     )
 )
-
 tool_registry.register(
     ToolContract(
         name="applications.open",
@@ -881,6 +868,99 @@ tool_registry.register(
                 "running_after",
                 "process_count_before",
                 "process_count_after",
+                "access_denied_count",
+            ],
+            "additionalProperties": False,
+        },
+    )
+)
+
+
+tool_registry.register(
+    ToolContract(
+        name="applications.focus",
+        display_name="Enfocar aplicación autorizada",
+        description=(
+            "Pone en primer plano una ventana visible de "
+            "una aplicación autorizada que ya está abierta."
+        ),
+        version="0.1.0",
+        capability="applications",
+        action="focus",
+        risk_level=ToolRiskLevel.LOW,
+        confirmation_mode=ConfirmationMode.ALWAYS,
+        availability=ToolAvailability.AVAILABLE,
+        timeout_seconds=8,
+        input_schema={
+            "type": "object",
+            "properties": {
+                "application_id": {
+                    "enum": [
+                        application.application_id
+                        for application
+                        in AUTHORIZED_APPLICATIONS
+                    ]
+                },
+            },
+            "required": ["application_id"],
+            "additionalProperties": False,
+        },
+        output_schema={
+            "type": "object",
+            "properties": {
+                "captured_at": {
+                    "type": "string",
+                    "minLength": 1,
+                },
+                "application_id": {
+                    "enum": [
+                        application.application_id
+                        for application
+                        in AUTHORIZED_APPLICATIONS
+                    ]
+                },
+                "display_name": {
+                    "type": "string",
+                    "minLength": 1,
+                },
+                "visible_window_count": {
+                    "type": "integer",
+                    "minimum": 1,
+                },
+                "was_foreground": {
+                    "type": "boolean",
+                },
+                "was_minimized": {
+                    "type": "boolean",
+                },
+                "restore_requested": {
+                    "type": "boolean",
+                },
+                "focus_request_sent": {
+                    "type": "boolean",
+                },
+                "focus_api_accepted": {
+                    "type": "boolean",
+                },
+                "foreground_after": {
+                    "type": "boolean",
+                },
+                "access_denied_count": {
+                    "type": "integer",
+                    "minimum": 0,
+                },
+            },
+            "required": [
+                "captured_at",
+                "application_id",
+                "display_name",
+                "visible_window_count",
+                "was_foreground",
+                "was_minimized",
+                "restore_requested",
+                "focus_request_sent",
+                "focus_api_accepted",
+                "foreground_after",
                 "access_denied_count",
             ],
             "additionalProperties": False,

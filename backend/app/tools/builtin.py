@@ -37,6 +37,11 @@ from .application_open import (
     verify_application_open,
 )
 
+from .application_focus import (
+    execute_application_focus,
+    verify_application_focus,
+)
+
 SYSTEM_STATUS_TOOL_NAME = "system.inspect_status"
 SYSTEM_RESOURCES_TOOL_NAME = "system.inspect_resources"
 SYSTEM_GPU_TOOL_NAME = "system.inspect_gpu"
@@ -51,6 +56,9 @@ APPLICATION_STATUS_TOOL_NAME = (
     "applications.inspect_status"
 )
 APPLICATION_OPEN_TOOL_NAME = "applications.open"
+APPLICATION_FOCUS_TOOL_NAME = (
+    "applications.focus"
+)
 
 def register_builtin_tools() -> None:
     if tool_executor_registry.get(
@@ -179,4 +187,20 @@ def register_builtin_tools() -> None:
         tool_verifier_registry.register(
             APPLICATION_OPEN_TOOL_NAME,
             verify_application_open,
+        )
+
+    if tool_executor_registry.get(
+        APPLICATION_FOCUS_TOOL_NAME
+    ) is None:
+        tool_executor_registry.register(
+            APPLICATION_FOCUS_TOOL_NAME,
+            execute_application_focus,
+        )
+
+    if tool_verifier_registry.get(
+        APPLICATION_FOCUS_TOOL_NAME
+    ) is None:
+        tool_verifier_registry.register(
+            APPLICATION_FOCUS_TOOL_NAME,
+            verify_application_focus,
         )

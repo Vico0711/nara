@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 
 import {
+    isApplicationFocusData,
     isApplicationOpenData,
     resolveToolConfirmation,
     sendChatMessage,
@@ -62,6 +63,9 @@ function getToolDisplayName(toolName: string): string {
         case "applications.open":
             return "Abrir aplicación";
 
+        case "applications.focus":
+            return "Enfocar aplicación";
+
         default:
             return "Herramienta supervisada";
     }
@@ -70,12 +74,17 @@ function getToolDisplayName(toolName: string): string {
 function getActivityLabel(
     activity: ChatToolActivity,
 ): string {
+    const isApplicationAction = (
+        activity.tool_name === "applications.open" ||
+        activity.tool_name === "applications.focus"
+    );
+
     if (activity.status === "confirmation_required") {
         return "Confirmación requerida";
     }
 
     if (
-        activity.tool_name === "applications.open" &&
+        isApplicationAction &&
         activity.status === "cancelled"
     ) {
         return "Rechazada";
@@ -90,7 +99,7 @@ function getActivityLabel(
     }
 
     if (
-        activity.tool_name === "applications.open" &&
+        isApplicationAction &&
         activity.status === "success" &&
         activity.verified
     ) {
@@ -153,6 +162,41 @@ function getApplicationOpenReply(
     );
 }
 
+function getApplicationFocusReply(
+    result: ToolRunResult,
+): string | null {
+    if (
+        result.tool_name !== "applications.focus" ||
+        result.status !== "success" ||
+        result.verification?.passed !== true ||
+        !isApplicationFocusData(result.data) ||
+        !result.data.foreground_after
+    ) {
+        return null;
+    }
+
+    const data = result.data;
+
+    if (data.was_foreground) {
+        return (
+            `La ventana de «${data.display_name}» ` +
+            "ya estaba en primer plano."
+        );
+    }
+
+    if (data.was_minimized) {
+        return (
+            `La ventana de «${data.display_name}» ` +
+            "fue restaurada y quedó en primer plano."
+        );
+    }
+
+    return (
+        `La ventana de «${data.display_name}» ` +
+        "quedó en primer plano."
+    );
+}
+
 function getConfirmationReply(
     result: ToolRunResult,
 ): string {
@@ -164,6 +208,14 @@ function getConfirmationReply(
 
             if (applicationReply !== null) {
                 return applicationReply;
+            }
+
+            const focusReply = (
+                getApplicationFocusReply(result)
+            );
+
+            if (focusReply !== null) {
+                return focusReply;
             }
 
             return (
@@ -184,6 +236,17 @@ function getConfirmationReply(
             );
 
         case "failure":
+            if (
+                result.tool_name === "applications.focus"
+            ) {
+                return (
+                    "No fue posible poner la aplicación en " +
+                    `primer plano. ${result.summary} ` +
+                    "La operación de enfoque no abre una " +
+                    "aplicación que esté cerrada."
+                );
+            }
+
             return (
                 "No fue posible completar la operación " +
                 `confirmada. ${result.summary}`

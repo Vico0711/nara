@@ -1,13 +1,14 @@
 from app.schemas import ConversationMessage
 from app.tool_intent_router import (
+    APPLICATION_FOCUS_TOOL_NAME,
+    APPLICATION_OPEN_TOOL_NAME,
     APPLICATION_STATUS_TOOL_NAME,
+    SYSTEM_DIAGNOSTICS_TOOL_NAME,
     SYSTEM_GPU_TOOL_NAME,
-    SYSTEM_RESOURCES_TOOL_NAME,
-    SYSTEM_STATUS_TOOL_NAME,
     SYSTEM_PROCESSES_TOOL_NAME,
     SYSTEM_RECENT_ERRORS_TOOL_NAME,
-    SYSTEM_DIAGNOSTICS_TOOL_NAME,
-    APPLICATION_OPEN_TOOL_NAME,
+    SYSTEM_RESOURCES_TOOL_NAME,
+    SYSTEM_STATUS_TOOL_NAME,
     requested_application_id,
     select_tool_names,
 )
@@ -550,6 +551,82 @@ def test_rejects_multiple_application_targets(
 ) -> None:
     message = (
         "Abre Visual Studio Code y la calculadora."
+    )
+
+    selected = select_tool_names(
+        build_messages(message)
+    )
+
+    assert selected == ()
+    assert requested_application_id(message) is None
+
+def test_selects_application_focus_command() -> None:
+    message = "Enfoca el Bloc de notas."
+
+    selected = select_tool_names(
+        build_messages(message)
+    )
+
+    assert selected == (
+        APPLICATION_FOCUS_TOOL_NAME,
+    )
+    assert (
+        requested_application_id(message)
+        == "notepad"
+    )
+
+
+def test_selects_application_first_plane_request(
+) -> None:
+    message = (
+        "Pon Visual Studio Code en primer plano."
+    )
+
+    selected = select_tool_names(
+        build_messages(message)
+    )
+
+    assert selected == (
+        APPLICATION_FOCUS_TOOL_NAME,
+    )
+    assert (
+        requested_application_id(message)
+        == "visual_studio_code"
+    )
+
+
+def test_selects_application_bring_forward_request(
+) -> None:
+    message = "Trae Opera al frente."
+
+    selected = select_tool_names(
+        build_messages(message)
+    )
+
+    assert selected == (
+        APPLICATION_FOCUS_TOOL_NAME,
+    )
+    assert (
+        requested_application_id(message)
+        == "opera_browser"
+    )
+
+
+def test_ignores_application_focus_instructions(
+) -> None:
+    selected = select_tool_names(
+        build_messages(
+            "Explícame cómo enfocar el Bloc de notas."
+        )
+    )
+
+    assert selected == ()
+
+
+def test_rejects_multiple_application_focus_targets(
+) -> None:
+    message = (
+        "Enfoca Visual Studio Code y el Bloc de notas."
     )
 
     selected = select_tool_names(

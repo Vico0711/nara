@@ -21,6 +21,10 @@ APPLICATION_STATUS_TOOL_NAME = (
 )
 APPLICATION_OPEN_TOOL_NAME = "applications.open"
 
+APPLICATION_FOCUS_TOOL_NAME = (
+    "applications.focus"
+)
+
 SYSTEM_TARGET_MARKERS = (
     "tu estado",
     "estado de nara",
@@ -306,6 +310,34 @@ APPLICATION_OPEN_GUIDANCE_MARKERS = (
     "instrucciones para abrir",
 )
 
+APPLICATION_FOCUS_DIRECT_ACTION_MARKERS = (
+    "enfoca",
+    "enfocar",
+    "activa la ventana",
+    "activar la ventana",
+)
+
+APPLICATION_FOCUS_POSITION_ACTION_MARKERS = (
+    "pon",
+    "poner",
+    "trae",
+    "traer",
+)
+
+APPLICATION_FOCUS_POSITION_MARKERS = (
+    "en primer plano",
+    "al frente",
+)
+
+APPLICATION_FOCUS_GUIDANCE_MARKERS = (
+    "como enfocar",
+    "como puedo enfocar",
+    "como poner en primer plano",
+    "como traer al frente",
+    "explicame como enfocar",
+    "instrucciones para enfocar",
+)
+
 DIAGNOSTIC_TARGET_MARKERS = (
     "autoanalisis",
     "autodiagnostico",
@@ -431,6 +463,51 @@ def requests_application_open(
     return (
         application_id is not None
         and has_open_action
+    )
+
+def requests_application_focus(
+    message: str,
+) -> bool:
+    normalized = _normalize_text(message)
+
+    if _contains_any(
+        normalized,
+        APPLICATION_FOCUS_GUIDANCE_MARKERS,
+    ):
+        return False
+
+    application_id = requested_application_id(
+        message
+    )
+
+    has_direct_action = any(
+        _contains_phrase(normalized, marker)
+        for marker
+        in APPLICATION_FOCUS_DIRECT_ACTION_MARKERS
+    )
+
+    has_position_action = any(
+        _contains_phrase(normalized, marker)
+        for marker
+        in APPLICATION_FOCUS_POSITION_ACTION_MARKERS
+    )
+    has_position_target = any(
+        _contains_phrase(normalized, marker)
+        for marker
+        in APPLICATION_FOCUS_POSITION_MARKERS
+    )
+
+    has_focus_action = (
+        has_direct_action
+        or (
+            has_position_action
+            and has_position_target
+        )
+    )
+
+    return (
+        application_id is not None
+        and has_focus_action
     )
 
 def requests_application_status(
@@ -605,14 +682,11 @@ def _select_requested_tool(
     if requests_system_gpu(message):
         return (SYSTEM_GPU_TOOL_NAME,)
 
-    if requests_system_gpu(message):
-        return (SYSTEM_GPU_TOOL_NAME,)
+    if requests_application_focus(message):
+        return (APPLICATION_FOCUS_TOOL_NAME,)
 
     if requests_application_open(message):
         return (APPLICATION_OPEN_TOOL_NAME,)
-
-    if requests_application_status(message):
-        return (APPLICATION_STATUS_TOOL_NAME,)
 
     if requests_application_status(message):
         return (APPLICATION_STATUS_TOOL_NAME,)

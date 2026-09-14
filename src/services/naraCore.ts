@@ -62,6 +62,20 @@ export interface ApplicationOpenData {
     access_denied_count: number;
 }
 
+export interface ApplicationFocusData {
+    captured_at: string;
+    application_id: string;
+    display_name: string;
+    visible_window_count: number;
+    was_foreground: boolean;
+    was_minimized: boolean;
+    restore_requested: boolean;
+    focus_request_sent: boolean;
+    focus_api_accepted: boolean;
+    foreground_after: boolean;
+    access_denied_count: number;
+}
+
 export interface SystemStatusData {
     core_online: boolean;
     ollama_online: boolean;
@@ -359,6 +373,29 @@ export function isApplicationOpenData(
     );
 }
 
+export function isApplicationFocusData(
+    value: unknown,
+): value is ApplicationFocusData {
+    return (
+        isRecord(value) &&
+        typeof value.captured_at === "string" &&
+        typeof value.application_id === "string" &&
+        typeof value.display_name === "string" &&
+        typeof value.visible_window_count === "number" &&
+        Number.isInteger(value.visible_window_count) &&
+        value.visible_window_count >= 1 &&
+        typeof value.was_foreground === "boolean" &&
+        typeof value.was_minimized === "boolean" &&
+        typeof value.restore_requested === "boolean" &&
+        typeof value.focus_request_sent === "boolean" &&
+        typeof value.focus_api_accepted === "boolean" &&
+        typeof value.foreground_after === "boolean" &&
+        typeof value.access_denied_count === "number" &&
+        Number.isInteger(value.access_denied_count) &&
+        value.access_denied_count >= 0
+    );
+}
+
 function isToolRunResult(
     value: unknown,
 ): value is ToolRunResult {
@@ -368,12 +405,14 @@ function isToolRunResult(
         typeof value.tool_name === "string" &&
         isToolRunStatus(value.status) &&
         typeof value.summary === "string" &&
-        (
+                (
             value.data === null ||
             (
                 value.tool_name === "applications.open"
                     ? isApplicationOpenData(value.data)
-                    : isRecord(value.data)
+                    : value.tool_name === "applications.focus"
+                        ? isApplicationFocusData(value.data)
+                        : isRecord(value.data)
             )
         ) &&
         (

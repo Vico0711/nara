@@ -30,6 +30,7 @@ AVAILABLE_READ_ONLY_TOOLS = (
 
 AVAILABLE_CONFIRMATION_TOOLS = (
     "applications.open",
+    "applications.focus",
 )
 
 AVAILABLE_TOOLS = (
@@ -367,17 +368,22 @@ def test_confirmation_endpoint_requires_session(
 
     assert response.status_code == 401
 
-def test_application_open_requires_confirmation(
+@pytest.mark.parametrize(
+    "tool_name",
+    AVAILABLE_CONFIRMATION_TOOLS,
+)
+def test_application_action_requires_confirmation(
     client: TestClient,
+    tool_name: str,
 ) -> None:
-    contracts_response = client.get(
+    contracts = client.get(
         "/tools/contracts"
-    )
-    contracts = contracts_response.json()
+    ).json()
+
     contract = next(
-        item
-        for item in contracts
-        if item["name"] == "applications.open"
+        contract
+        for contract in contracts
+        if contract["name"] == tool_name
     )
 
     assert contract["availability"] == "available"
@@ -387,7 +393,7 @@ def test_application_open_requires_confirmation(
     response = client.post(
         "/tools/supervise",
         json={
-            "tool_name": "applications.open",
+            "tool_name": tool_name,
             "arguments": {
                 "application_id": "notepad",
             },

@@ -46,6 +46,9 @@ APPLICATION_STATUS_TOOL_NAME = (
     "applications.inspect_status"
 )
 APPLICATION_OPEN_TOOL_NAME = "applications.open"
+APPLICATION_FOCUS_TOOL_NAME = (
+    "applications.focus"
+)
 
 DIAGNOSTIC_CHECK_NAMES = {
     "status": "Componentes básicos",
@@ -1235,6 +1238,48 @@ def _application_display_name(
 
     return None
 
+def _build_application_focus_reply(
+    data: dict[str, Any],
+) -> str:
+    display_name = str(
+        data.get("display_name")
+        or data.get("application_id")
+        or "la aplicación"
+    )
+
+    was_foreground = (
+        data.get("was_foreground") is True
+    )
+    was_minimized = (
+        data.get("was_minimized") is True
+    )
+    foreground_after = (
+        data.get("foreground_after") is True
+    )
+
+    if not foreground_after:
+        return (
+            "No fue posible confirmar que la ventana de "
+            f"{display_name} quedara en primer plano."
+        )
+
+    if was_foreground:
+        return (
+            f"La ventana de {display_name} ya estaba "
+            "en primer plano."
+        )
+
+    if was_minimized:
+        return (
+            f"La ventana de {display_name} fue restaurada "
+            "y quedó en primer plano."
+        )
+
+    return (
+        f"La ventana de {display_name} quedó "
+        "en primer plano."
+    )
+
 class ConversationOrchestrator:
     async def chat(
         self,
@@ -1309,7 +1354,10 @@ class ConversationOrchestrator:
 
         latest_message = messages[-1]
 
-        if call.name == APPLICATION_OPEN_TOOL_NAME:
+        if call.name in {
+            APPLICATION_OPEN_TOOL_NAME,
+            APPLICATION_FOCUS_TOOL_NAME,
+        }:
             expected_application_id = (
                 requested_application_id(
                     latest_message.content
@@ -1326,11 +1374,18 @@ class ConversationOrchestrator:
                 or proposed_application_id
                 != expected_application_id
             ):
+                operation_name = (
+                    "la apertura"
+                    if call.name
+                    == APPLICATION_OPEN_TOOL_NAME
+                    else "el enfoque"
+                )
+
                 return ChatResponse(
                     reply=(
-                        "No ejecuté la apertura porque la "
-                        "aplicación propuesta no coincide con "
-                        "la aplicación que solicitaste."
+                        f"No ejecuté {operation_name} porque "
+                        "la aplicación propuesta no coincide "
+                        "con la aplicación que solicitaste."
                     ),
                     model=first_turn.model,
                     duration_ms=first_turn.duration_ms,
@@ -1384,6 +1439,32 @@ class ConversationOrchestrator:
                     "está preparada, pero necesita tu "
                     "confirmación antes de ejecutarse. "
                     "Puedes aprobarla o rechazarla."
+                )
+            elif (
+                result.tool_name
+                == APPLICATION_FOCUS_TOOL_NAME
+            ):
+                application_id = call.arguments.get(
+                    "application_id"
+                )
+                display_name = (
+                    _application_display_name(
+                        application_id
+                    )
+                    if isinstance(
+                        application_id,
+                        str,
+                    )
+                    else None
+                )
+
+                reply = (
+                    "La solicitud para poner "
+                    f"{display_name or 'la aplicación'} "
+                    "en primer plano está preparada, pero "
+                    "necesita tu confirmación antes de "
+                    "ejecutarse. Puedes aprobarla o "
+                    "rechazarla."
                 )
             else:
                 reply = (
@@ -1452,6 +1533,19 @@ class ConversationOrchestrator:
         ):
             return ChatResponse(
                 reply=_build_application_status_reply(
+                    result.data
+                ),
+                model=first_turn.model,
+                duration_ms=first_turn.duration_ms,
+                tool_activity=activity,
+            )
+
+        if (
+            result.tool_name
+            == APPLICATION_FOCUS_TOOL_NAME
+        ):
+            return ChatResponse(
+                reply=_build_application_focus_reply(
                     result.data
                 ),
                 model=first_turn.model,

@@ -24,7 +24,9 @@ from .tools.runtime import (
 from .config import AUTHORIZED_APPLICATIONS
 
 from .tool_intent_router import (
+    has_file_list_intent,
     requested_application_id,
+    requested_file_list_arguments,
     select_tool_names,
 )
 
@@ -48,6 +50,9 @@ APPLICATION_STATUS_TOOL_NAME = (
 APPLICATION_OPEN_TOOL_NAME = "applications.open"
 APPLICATION_FOCUS_TOOL_NAME = (
     "applications.focus"
+)
+FILE_LIST_DIRECTORY_TOOL_NAME = (
+    "files.list_directory"
 )
 
 DIAGNOSTIC_CHECK_NAMES = {
@@ -1280,6 +1285,172 @@ def _build_application_focus_reply(
         "en primer plano."
     )
 
+def _format_file_size(
+    value: Any,
+) -> str:
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, int)
+        or value < 0
+    ):
+        return "tamaño no disponible"
+
+    if value < 1024:
+        return f"{value} B"
+
+    size = float(value)
+
+    for unit in ("KiB", "MiB", "GiB", "TiB"):
+        size /= 1024
+
+        if size < 1024 or unit == "TiB":
+            return (
+                f"{_format_decimal(size)} {unit}"
+            )
+
+    return "tamaño no disponible"
+
+
+def _build_file_list_directory_reply(
+    data: dict[str, Any],
+) -> str:
+    root_display_name = str(
+        data.get("root_display_name")
+        or "carpeta autorizada"
+    )
+    relative_path = data.get(
+        "relative_path",
+        ".",
+    )
+
+    if (
+        isinstance(relative_path, str)
+        and relative_path
+        and relative_path != "."
+    ):
+        heading = (
+            "Contenido de la carpeta "
+            f"«{relative_path}»:"
+        )
+    else:
+        heading = (
+            f"Contenido del {root_display_name}:"
+        )
+
+    entries = data.get("entries", [])
+    entry_count = data.get("entry_count", 0)
+    returned_count = data.get(
+        "returned_count",
+        0,
+    )
+    truncated = data.get("truncated") is True
+    metadata_error_count = data.get(
+        "metadata_error_count",
+        0,
+    )
+
+    if not isinstance(entries, list):
+        entries = []
+
+    lines = [
+        heading,
+        "",
+    ]
+
+    displayed_entries = 0
+
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+
+        name = str(
+            entry.get("name")
+            or "Elemento sin nombre"
+        )
+        kind = entry.get("kind")
+
+        if kind == "directory":
+            description = f"Carpeta: {name}"
+        elif kind == "file":
+            size = _format_file_size(
+                entry.get("size_bytes")
+            )
+            description = (
+                f"Archivo: {name} ({size})"
+            )
+        elif kind == "symlink":
+            description = f"Enlace: {name}"
+        else:
+            description = f"Elemento: {name}"
+
+        lines.append(f"• {description}")
+        displayed_entries += 1
+
+    if displayed_entries == 0:
+        lines.append(
+            "No se encontraron elementos en esta carpeta."
+        )
+
+    if truncated:
+        lines.extend(
+            [
+                "",
+                (
+                    f"Se muestran {returned_count} de "
+                    f"{entry_count} elementos porque el "
+                    "listado alcanzó el límite actual."
+                ),
+            ]
+        )
+    elif (
+        isinstance(entry_count, int)
+        and not isinstance(entry_count, bool)
+        and entry_count > 0
+    ):
+        lines.extend(
+            [
+                "",
+                (
+                    f"Se encontraron {entry_count} "
+                    "elementos."
+                ),
+            ]
+        )
+
+    if (
+        isinstance(metadata_error_count, int)
+        and not isinstance(
+            metadata_error_count,
+            bool,
+        )
+        and metadata_error_count > 0
+    ):
+        affected_label = (
+            "1 elemento"
+            if metadata_error_count == 1
+            else (
+                f"{metadata_error_count} elementos"
+            )
+        )
+
+        lines.append(
+            "No fue posible obtener todos los metadatos "
+            f"de {affected_label}; el listado podría "
+            "ser incompleto."
+        )
+
+    lines.extend(
+        [
+            "",
+            (
+                "La consulta fue de solo lectura: no abrió "
+                "ni leyó el contenido de los archivos."
+            ),
+        ]
+    )
+
+    return "\n".join(lines)
+
 class ConversationOrchestrator:
     async def chat(
         self,
@@ -1292,7 +1463,17 @@ class ConversationOrchestrator:
             }
             for message in messages
         ]
-        
+
+        latest_message = messages[-1]
+        file_list_intent = has_file_list_intent(
+            latest_message.content
+        )
+        safe_file_list_arguments = (
+            requested_file_list_arguments(
+                latest_message.content
+            )
+        )
+
         selected_tool_names = select_tool_names(messages)
         selected_tools = _available_ollama_tools(
             selected_tool_names
@@ -1302,6 +1483,22 @@ class ConversationOrchestrator:
             conversation,
             tools=selected_tools or None,
         )
+
+        if (
+            file_list_intent
+            and safe_file_list_arguments is None
+        ):
+            return ChatResponse(
+                reply=(
+                    "No puedo listar esa ubicación de forma "
+                    "verificada. Por ahora solo puedo consultar "
+                    "el nivel principal del Escritorio o una "
+                    "única subcarpeta directa; no inventaré su "
+                    "contenido."
+                ),
+                model=first_turn.model,
+                duration_ms=first_turn.duration_ms,
+            )
 
         if not first_turn.tool_calls:
             if selected_tool_names:
@@ -1352,7 +1549,7 @@ class ConversationOrchestrator:
                 duration_ms=first_turn.duration_ms,
             )
 
-        latest_message = messages[-1]
+        proposal_arguments = call.arguments
 
         if call.name in {
             APPLICATION_OPEN_TOOL_NAME,
@@ -1391,10 +1588,36 @@ class ConversationOrchestrator:
                     duration_ms=first_turn.duration_ms,
                 )
 
+        if (
+            call.name
+            == FILE_LIST_DIRECTORY_TOOL_NAME
+        ):
+            expected_file_arguments = (
+                requested_file_list_arguments(
+                    latest_message.content
+                )
+            )
+
+            if expected_file_arguments is None:
+                return ChatResponse(
+                    reply=(
+                        "No ejecuté el listado porque no "
+                        "pude identificar de forma segura "
+                        "la carpeta solicitada."
+                    ),
+                    model=first_turn.model,
+                    duration_ms=first_turn.duration_ms,
+                )
+
+            # La ubicación procede del router
+            # determinista, no de Ollama.
+            proposal_arguments = (
+                expected_file_arguments
+            )
         try:
             proposal = ToolCallProposal(
                 tool_name=call.name,
-                arguments=call.arguments,
+                arguments=proposal_arguments,
                 requested_by="model",
                 created_at=datetime.now(timezone.utc),
             )
@@ -1533,6 +1756,19 @@ class ConversationOrchestrator:
         ):
             return ChatResponse(
                 reply=_build_application_status_reply(
+                    result.data
+                ),
+                model=first_turn.model,
+                duration_ms=first_turn.duration_ms,
+                tool_activity=activity,
+            )
+
+        if (
+            result.tool_name
+            == FILE_LIST_DIRECTORY_TOOL_NAME
+        ):
+            return ChatResponse(
+                reply=_build_file_list_directory_reply(
                     result.data
                 ),
                 model=first_turn.model,

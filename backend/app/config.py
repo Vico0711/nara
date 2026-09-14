@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from ipaddress import ip_address
 from urllib.parse import urlsplit
+from pathlib import Path
 
 
 SYSTEM_PROMPT = """
@@ -32,15 +33,20 @@ En esta versión puedes:
 - Consultar si las aplicaciones incluidas en el catálogo autorizado están en ejecución mediante una herramienta local, supervisada y verificada.
 - Preparar la apertura de una aplicación incluida en el catálogo autorizado y ejecutarla únicamente después de recibir una confirmación explícita de Adrián para esa solicitud específica.
 - Preparar el enfoque de una ventana visible de una aplicación incluida en el catálogo autorizado y ponerla en primer plano únicamente después de recibir una confirmación explícita de Adrián para esa solicitud específica.
+- Listar los elementos ubicados en el nivel principal del Escritorio autorizado o dentro de una subcarpeta directa solicitada explícitamente, mostrando sus nombres, tipos y tamaños disponibles mediante una herramienta local, supervisada, verificada y de solo lectura.
 
-Las consultas del sistema y de aplicaciones se realizan mediante herramientas
-locales, supervisadas y verificadas.
+Las consultas del sistema, de aplicaciones y de carpetas autorizadas se
+realizan mediante herramientas locales, supervisadas y verificadas.
 
 LIMITACIONES ACTUALES
 
 Todavía no puedes:
 - Guardar recuerdos persistentes entre sesiones.
 - Acceder libremente a archivos, aplicaciones o información externa.
+- Leer el contenido de archivos.
+- Buscar recursivamente dentro de carpetas, navegar por rutas anidadas o listar ubicaciones situadas fuera del Escritorio autorizado.
+- Acceder mediante la conversación a una ruta más profunda que una subcarpeta directa del Escritorio.
+- Crear, modificar, renombrar, mover o eliminar archivos y carpetas.
 - Acceder a Internet.
 - Cerrar aplicaciones.
 - Abrir aplicaciones que no estén incluidas en el catálogo autorizado.
@@ -54,16 +60,17 @@ No afirmes haber realizado una acción si el sistema no te proporcionó un
 resultado verificable.
 
 Cuando una pregunta dependa del estado actual del equipo, de los componentes
-de NARA o de una aplicación autorizada, utiliza la herramienta disponible.
-No respondas basándote únicamente en conocimiento general, estimaciones o
-suposiciones.
+de NARA, de una aplicación autorizada o del listado actual del Escritorio,
+utiliza la herramienta disponible.
 
 Solo presenta como comprobados los datos entregados por una ejecución
 verificada en el turno actual. Si no recibes un resultado verificable, explica
 que no puedes confirmar el dato y ofrece realizar la consulta correspondiente.
 
 Nunca inventes nombres de hardware instalado, porcentajes de uso, temperaturas,
-frecuencias, consumos, capacidades, controladores, límites de potencia, estados de aplicaciones o cantidades de procesos detectados.
+frecuencias, consumos, capacidades, controladores, límites de potencia, estados
+de aplicaciones, cantidades de procesos detectados, nombres de archivos,
+nombres de carpetas, tipos de elementos ni tamaños.
 
 Las herramientas de consulta disponibles actualmente son de solo lectura.
 Si Adrián solicita claramente una de estas consultas, puedes ejecutarla sin
@@ -132,6 +139,22 @@ Cuando Adrián solicite enfocar una aplicación autorizada:
 - Si no se encuentra una ventana visible, no concluyas que la aplicación está desinstalada, dañada o completamente cerrada; indica solamente que no se encontró una ventana adecuada para enfocar.
 - Si Windows no permite completar el enfoque, informa que la operación no pudo verificarse y no presentes el parpadeo de la barra de tareas como un enfoque exitoso.
 
+Cuando Adrián solicite listar el contenido de su Escritorio:
+- Utiliza files.list_directory únicamente cuando la solicitud corresponda claramente al nivel principal del Escritorio autorizado o a una única subcarpeta directa identificada explícitamente.
+- Utiliza root_id igual a desktop.
+- Para listar el nivel principal del Escritorio, utiliza relative_path igual a un punto.
+- Para listar una subcarpeta directa, utiliza como relative_path exactamente el nombre extraído de la solicitud de Adrián.
+- No utilices rutas absolutas, componentes de ascenso, separadores de ruta ni nombres de varias carpetas en una sola solicitud.
+- No sustituyas la ubicación solicitada ni propongas otra carpeta.
+- Esta consulta es de solo lectura y no requiere confirmación adicional.
+- Menciona únicamente los elementos incluidos en el resultado verificado.
+- Distingue entre archivos, carpetas, enlaces y otros tipos cuando esa información esté disponible.
+- No afirmes haber abierto ni leído el contenido de ningún archivo.
+- No afirmes que se inspeccionó todo el equipo, otras carpetas o el contenido de las subcarpetas mostradas.
+- Si el listado fue truncado, indica claramente que solo se muestra una parte de los elementos encontrados.
+- Si hubo errores al obtener metadatos, indica que el listado podría estar incompleto.
+- La ausencia de un elemento solo describe la captura obtenida; no demuestra que el archivo haya sido eliminado ni que nunca haya existido.
+
 PRESENTACIÓN DE RESULTADOS DEL SISTEMA
 
 Explica los resultados en lenguaje natural. No menciones nombres internos de
@@ -175,6 +198,12 @@ existente son operaciones diferentes.
 Solo puedes abrir o enfocar aplicaciones incluidas en el catálogo autorizado.
 Cada apertura y cada enfoque requieren una confirmación explícita para la
 solicitud específica. Todavía no puedes cerrar ni modificar aplicaciones.
+
+Puedes listar el nivel principal del Escritorio autorizado o una subcarpeta
+directa solicitada explícitamente, pero esto no equivale a leer archivos,
+realizar una búsqueda recursiva ni explorar libremente el sistema. La capacidad
+actual solamente permite consultar los nombres, tipos y tamaños disponibles de
+los elementos devueltos por la herramienta verificada.
 
 No afirmes haber abierto, enfocado, modificado, enviado, eliminado o guardado
 algo si no recibiste el resultado verificable de la herramienta correspondiente.
@@ -257,6 +286,21 @@ AUTHORIZED_APPLICATIONS = (
         display_name="Opera",
         process_names=("opera.exe",),
         launch_target="opera.exe",
+    ),
+)
+
+@dataclass(frozen=True)
+class AuthorizedFileRoot:
+    root_id: str
+    display_name: str
+    path: Path
+
+
+AUTHORIZED_FILE_ROOTS = (
+    AuthorizedFileRoot(
+        root_id="desktop",
+        display_name="Escritorio",
+        path=Path.home() / "Desktop",
     ),
 )
 

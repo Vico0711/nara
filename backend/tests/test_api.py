@@ -26,6 +26,7 @@ AVAILABLE_READ_ONLY_TOOLS = (
     "system.inspect_recent_errors",
     "system.inspect_diagnostics",
     "applications.inspect_status",
+    "files.list_directory",
 )
 
 AVAILABLE_CONFIRMATION_TOOLS = (
@@ -122,11 +123,20 @@ def test_supervisor_prepares_available_read_only_tool(
     client: TestClient,
     tool_name: str,
 ) -> None:
+    arguments = (
+        {
+            "root_id": "desktop",
+            "relative_path": ".",
+        }
+        if tool_name == "files.list_directory"
+        else {}
+    )
+
     response = client.post(
         "/tools/supervise",
         json={
             "tool_name": tool_name,
-            "arguments": {},
+            "arguments": arguments,
             "requested_by": "user",
             "created_at": datetime.now(
                 timezone.utc
@@ -144,7 +154,6 @@ def test_supervisor_prepares_available_read_only_tool(
         result["permission_decision"]["status"]
         == "allowed"
     )
-
 
 def test_cors_accepts_only_known_origins(
     client: TestClient,

@@ -60,6 +60,9 @@ function getToolDisplayName(toolName: string): string {
         case "applications.inspect_status":
             return "Aplicaciones autorizadas";
 
+        case "files.list_directory":
+            return "Contenido del Escritorio";
+
         case "applications.open":
             return "Abrir aplicación";
 

@@ -42,6 +42,11 @@ from .application_focus import (
     verify_application_focus,
 )
 
+from .file_list_directory import (
+    execute_file_list_directory,
+    verify_file_list_directory,
+)
+
 SYSTEM_STATUS_TOOL_NAME = "system.inspect_status"
 SYSTEM_RESOURCES_TOOL_NAME = "system.inspect_resources"
 SYSTEM_GPU_TOOL_NAME = "system.inspect_gpu"
@@ -58,6 +63,9 @@ APPLICATION_STATUS_TOOL_NAME = (
 APPLICATION_OPEN_TOOL_NAME = "applications.open"
 APPLICATION_FOCUS_TOOL_NAME = (
     "applications.focus"
+)
+FILE_LIST_DIRECTORY_TOOL_NAME = (
+    "files.list_directory"
 )
 
 def register_builtin_tools() -> None:
@@ -203,4 +211,20 @@ def register_builtin_tools() -> None:
         tool_verifier_registry.register(
             APPLICATION_FOCUS_TOOL_NAME,
             verify_application_focus,
+        )
+
+    if tool_executor_registry.get(
+        FILE_LIST_DIRECTORY_TOOL_NAME
+    ) is None:
+        tool_executor_registry.register(
+            FILE_LIST_DIRECTORY_TOOL_NAME,
+            execute_file_list_directory,
+        )
+
+    if tool_verifier_registry.get(
+        FILE_LIST_DIRECTORY_TOOL_NAME
+    ) is None:
+        tool_verifier_registry.register(
+            FILE_LIST_DIRECTORY_TOOL_NAME,
+            verify_file_list_directory,
         )

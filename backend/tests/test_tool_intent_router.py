@@ -3,13 +3,16 @@ from app.tool_intent_router import (
     APPLICATION_FOCUS_TOOL_NAME,
     APPLICATION_OPEN_TOOL_NAME,
     APPLICATION_STATUS_TOOL_NAME,
+    FILE_LIST_DIRECTORY_TOOL_NAME,
     SYSTEM_DIAGNOSTICS_TOOL_NAME,
     SYSTEM_GPU_TOOL_NAME,
     SYSTEM_PROCESSES_TOOL_NAME,
     SYSTEM_RECENT_ERRORS_TOOL_NAME,
     SYSTEM_RESOURCES_TOOL_NAME,
     SYSTEM_STATUS_TOOL_NAME,
+    has_file_list_intent,
     requested_application_id,
+    requested_file_list_arguments,
     select_tool_names,
 )
 
@@ -635,3 +638,221 @@ def test_rejects_multiple_application_focus_targets(
 
     assert selected == ()
     assert requested_application_id(message) is None
+
+def test_selects_desktop_directory_listing() -> None:
+    message = (
+        "NARA, lista el contenido de mi Escritorio."
+    )
+
+    selected = select_tool_names(
+        build_messages(message)
+    )
+
+    assert selected == (
+        FILE_LIST_DIRECTORY_TOOL_NAME,
+    )
+    assert requested_file_list_arguments(
+        message
+    ) == {
+        "root_id": "desktop",
+        "relative_path": ".",
+    }
+
+
+def test_selects_desktop_what_is_there_question(
+) -> None:
+    message = "¿Qué hay en mi Escritorio?"
+
+    selected = select_tool_names(
+        build_messages(message)
+    )
+
+    assert selected == (
+        FILE_LIST_DIRECTORY_TOOL_NAME,
+    )
+
+
+def test_selects_show_desktop_files_request(
+) -> None:
+    message = (
+        "Muéstrame los archivos del Escritorio."
+    )
+
+    selected = select_tool_names(
+        build_messages(message)
+    )
+
+    assert selected == (
+        FILE_LIST_DIRECTORY_TOOL_NAME,
+    )
+
+
+def test_selects_enumerate_desktop_folders(
+) -> None:
+    message = (
+        "Enumera las carpetas de mi Escritorio."
+    )
+
+    selected = select_tool_names(
+        build_messages(message)
+    )
+
+    assert selected == (
+        FILE_LIST_DIRECTORY_TOOL_NAME,
+    )
+
+
+def test_ignores_directory_listing_explanation(
+) -> None:
+    selected = select_tool_names(
+        build_messages(
+            "Explícame cómo listar los archivos "
+            "del Escritorio."
+        )
+    )
+
+    assert selected == ()
+
+
+def test_ignores_desktop_modification_request(
+) -> None:
+    selected = select_tool_names(
+        build_messages(
+            "Crea una carpeta nueva en mi Escritorio."
+        )
+    )
+
+    assert selected == ()
+
+
+def test_selects_direct_subdirectory_listing(
+) -> None:
+    message = (
+        "Lista los archivos de la carpeta nara."
+    )
+
+    selected = select_tool_names(
+        build_messages(message)
+    )
+
+    assert selected == (
+        FILE_LIST_DIRECTORY_TOOL_NAME,
+    )
+    assert requested_file_list_arguments(
+        message
+    ) == {
+        "root_id": "desktop",
+        "relative_path": "nara",
+    }
+
+
+def test_selects_subdirectory_inside_desktop(
+) -> None:
+    message = (
+        "Lista el contenido de la carpeta "
+        "finanzas-app del Escritorio."
+    )
+
+    assert requested_file_list_arguments(
+        message
+    ) == {
+        "root_id": "desktop",
+        "relative_path": "finanzas-app",
+    }
+
+
+def test_preserves_quoted_subdirectory_name(
+) -> None:
+    message = (
+        'Muéstrame los archivos de la carpeta '
+        '"Proyectos Personales" del Escritorio.'
+    )
+
+    assert requested_file_list_arguments(
+        message
+    ) == {
+        "root_id": "desktop",
+        "relative_path": "Proyectos Personales",
+    }
+
+
+def test_rejects_subdirectory_traversal(
+) -> None:
+    message = (
+        "Lista los archivos de la carpeta .. "
+        "del Escritorio."
+    )
+
+    assert select_tool_names(
+        build_messages(message)
+    ) == ()
+    assert (
+        requested_file_list_arguments(message)
+        is None
+    )
+
+
+def test_rejects_nested_subdirectory_path(
+) -> None:
+    message = (
+        "Lista los archivos de la carpeta "
+        r"nara\backend del Escritorio."
+    )
+
+    assert select_tool_names(
+        build_messages(message)
+    ) == ()
+    assert (
+        requested_file_list_arguments(message)
+        is None
+    )
+
+
+def test_rejects_absolute_subdirectory_path(
+) -> None:
+    message = (
+        "Lista los archivos de la carpeta "
+        r"C:\Users\coell del Escritorio."
+    )
+
+    assert select_tool_names(
+        build_messages(message)
+    ) == ()
+    assert (
+        requested_file_list_arguments(message)
+        is None
+    )
+
+
+def test_rejects_multiple_subdirectory_targets(
+) -> None:
+    message = (
+        "Lista los archivos de la carpeta nara "
+        "y de la carpeta Mods."
+    )
+
+    assert select_tool_names(
+        build_messages(message)
+    ) == ()
+    assert (
+        requested_file_list_arguments(message)
+        is None
+    )
+
+def test_detects_unsupported_nested_directory_intent(
+) -> None:
+    message = (
+        "Dentro de la carpeta nara, muestra el "
+        "contenido de la carpeta src."
+    )
+
+    assert has_file_list_intent(message) is True
+    assert (
+        requested_file_list_arguments(message)
+        is None
+    )
+
+    # Todavía no existe una ruta ejecutable segura.
+    assert select_tool_names(
+        build_messages(message)
+    ) == ()

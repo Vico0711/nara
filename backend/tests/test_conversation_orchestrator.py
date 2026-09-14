@@ -31,6 +31,9 @@ APPLICATION_OPEN_TOOL_NAME = "applications.open"
 APPLICATION_FOCUS_TOOL_NAME = (
     "applications.focus"
 )
+FILE_LIST_DIRECTORY_TOOL_NAME = (
+    "files.list_directory"
+)
 
 class FakeOllamaClient:
     def __init__(
@@ -467,6 +470,51 @@ def build_recent_errors_tool_result(
             summary=(
                 "Los fallos internos recientes fueron "
                 "verificados."
+            ),
+            evidence={"verified": True},
+        ),
+        started_at=now,
+        completed_at=now,
+    )
+
+def build_file_list_directory_tool_result(
+) -> ToolRunResult:
+    now = datetime.now(timezone.utc)
+
+    return ToolRunResult(
+        request_id=uuid4(),
+        tool_name=FILE_LIST_DIRECTORY_TOOL_NAME,
+        status=ToolRunStatus.SUCCESS,
+        summary="La herramienta terminó correctamente.",
+        data={
+            "captured_at": now.isoformat(),
+            "root_id": "desktop",
+            "root_display_name": "Escritorio",
+            "relative_path": ".",
+            "entry_count": 2,
+            "returned_count": 2,
+            "truncated": False,
+            "metadata_error_count": 0,
+            "entries": [
+                {
+                    "name": "nara",
+                    "kind": "directory",
+                    "size_bytes": None,
+                    "modified_at": now.isoformat(),
+                },
+                {
+                    "name": "notas.txt",
+                    "kind": "file",
+                    "size_bytes": 1536,
+                    "modified_at": now.isoformat(),
+                },
+            ],
+        },
+        verification=VerificationResult(
+            passed=True,
+            summary=(
+                "El listado de la carpeta autorizada "
+                "fue verificado."
             ),
             evidence={"verified": True},
         ),
@@ -1723,3 +1771,380 @@ def test_builds_deterministic_application_focus_reply(
         "La ventana de Bloc de notas fue restaurada "
         "y quedó en primer plano."
     )
+
+def test_returns_deterministic_file_list_directory(
+    monkeypatch,
+) -> None:
+    tool_call = OllamaToolCall(
+        name=FILE_LIST_DIRECTORY_TOOL_NAME,
+        arguments={
+            "root_id": "desktop",
+            "relative_path": ".",
+        },
+    )
+    fake_ollama = FakeOllamaClient(
+        [
+            build_turn(
+                content="",
+                duration_ms=5,
+                tool_calls=(tool_call,),
+            )
+        ]
+    )
+    fake_runtime = FakeToolRuntime(
+        build_file_list_directory_tool_result()
+    )
+
+    monkeypatch.setattr(
+        orchestrator_module,
+        "ollama_client",
+        fake_ollama,
+    )
+    monkeypatch.setattr(
+        orchestrator_module,
+        "tool_runtime",
+        fake_runtime,
+    )
+
+    response = asyncio.run(
+        ConversationOrchestrator().chat(
+            build_message(
+                "Lista el contenido de mi Escritorio."
+            )
+        )
+    )
+
+    assert response.reply == (
+        "Contenido del Escritorio:\n\n"
+        "• Carpeta: nara\n"
+        "• Archivo: notas.txt (1,5 KiB)\n\n"
+        "Se encontraron 2 elementos.\n\n"
+        "La consulta fue de solo lectura: no abrió "
+        "ni leyó el contenido de los archivos."
+    )
+    assert response.tool_activity is not None
+    assert response.tool_activity.status == "success"
+    assert response.tool_activity.verified is True
+
+    assert len(fake_runtime.proposals) == 1
+    assert fake_runtime.proposals[0].arguments == {
+        "root_id": "desktop",
+        "relative_path": ".",
+    }
+
+    # El contenido verificado no regresa a Ollama.
+    assert len(fake_ollama.calls) == 1
+
+
+def test_uses_router_arguments_for_desktop_listing(
+    monkeypatch,
+) -> None:
+    tool_call = OllamaToolCall(
+        name=FILE_LIST_DIRECTORY_TOOL_NAME,
+        arguments={
+            "root_id": "desktop",
+            "relative_path": "Escritorio",
+        },
+    )
+    fake_ollama = FakeOllamaClient(
+        [
+            build_turn(
+                content="",
+                duration_ms=5,
+                tool_calls=(tool_call,),
+            )
+        ]
+    )
+    fake_runtime = FakeToolRuntime(
+        build_file_list_directory_tool_result()
+    )
+
+    monkeypatch.setattr(
+        orchestrator_module,
+        "ollama_client",
+        fake_ollama,
+    )
+    monkeypatch.setattr(
+        orchestrator_module,
+        "tool_runtime",
+        fake_runtime,
+    )
+
+    response = asyncio.run(
+        ConversationOrchestrator().chat(
+            build_message(
+                "Lista el contenido de mi Escritorio."
+            )
+        )
+    )
+
+    assert "Contenido del Escritorio:" in response.reply
+    assert response.tool_activity is not None
+    assert response.tool_activity.verified is True
+
+    assert len(fake_runtime.proposals) == 1
+    assert fake_runtime.proposals[0].arguments == {
+        "root_id": "desktop",
+        "relative_path": ".",
+    }
+    assert len(fake_ollama.calls) == 1
+
+def test_file_list_directory_reports_empty_folder(
+) -> None:
+    result = build_file_list_directory_tool_result()
+
+    assert result.data is not None
+
+    result.data["entries"] = []
+    result.data["entry_count"] = 0
+    result.data["returned_count"] = 0
+
+    reply = (
+        orchestrator_module
+        ._build_file_list_directory_reply(
+            result.data
+        )
+    )
+
+    assert (
+        "No se encontraron elementos en esta carpeta."
+        in reply
+    )
+    assert (
+        "no abrió ni leyó el contenido de los archivos"
+        in reply
+    )
+
+
+def test_file_list_directory_reports_partial_listing(
+) -> None:
+    result = build_file_list_directory_tool_result()
+
+    assert result.data is not None
+
+    result.data["entry_count"] = 250
+    result.data["returned_count"] = 2
+    result.data["truncated"] = True
+    result.data["metadata_error_count"] = 1
+
+    reply = (
+        orchestrator_module
+        ._build_file_list_directory_reply(
+            result.data
+        )
+    )
+
+    assert (
+        "Se muestran 2 de 250 elementos"
+        in reply
+    )
+    assert "alcanzó el límite actual" in reply
+    assert (
+        "obtener todos los metadatos de 1 elemento"
+        in reply
+    )
+    assert "el listado podría ser incompleto" in reply
+
+def test_returns_deterministic_subdirectory_listing(
+    monkeypatch,
+) -> None:
+    tool_call = OllamaToolCall(
+        name=FILE_LIST_DIRECTORY_TOOL_NAME,
+        arguments={
+            "root_id": "desktop",
+            "relative_path": "nara",
+        },
+    )
+    fake_ollama = FakeOllamaClient(
+        [
+            build_turn(
+                content="",
+                duration_ms=5,
+                tool_calls=(tool_call,),
+            )
+        ]
+    )
+
+    tool_result = (
+        build_file_list_directory_tool_result()
+    )
+    assert tool_result.data is not None
+
+    tool_result.data["relative_path"] = "nara"
+    tool_result.data["entry_count"] = 2
+    tool_result.data["returned_count"] = 2
+    tool_result.data["entries"] = [
+        {
+            "name": "backend",
+            "kind": "directory",
+            "size_bytes": None,
+            "modified_at": datetime.now(
+                timezone.utc
+            ).isoformat(),
+        },
+        {
+            "name": "README.md",
+            "kind": "file",
+            "size_bytes": 2048,
+            "modified_at": datetime.now(
+                timezone.utc
+            ).isoformat(),
+        },
+    ]
+
+    fake_runtime = FakeToolRuntime(tool_result)
+
+    monkeypatch.setattr(
+        orchestrator_module,
+        "ollama_client",
+        fake_ollama,
+    )
+    monkeypatch.setattr(
+        orchestrator_module,
+        "tool_runtime",
+        fake_runtime,
+    )
+
+    response = asyncio.run(
+        ConversationOrchestrator().chat(
+            build_message(
+                "Lista los archivos de la carpeta nara."
+            )
+        )
+    )
+
+    assert (
+        "Contenido de la carpeta «nara»:"
+        in response.reply
+    )
+    assert "• Carpeta: backend" in response.reply
+    assert (
+        "• Archivo: README.md (2,0 KiB)"
+        in response.reply
+    )
+    assert (
+        "no abrió ni leyó el contenido"
+        in response.reply
+    )
+
+    assert response.tool_activity is not None
+    assert response.tool_activity.verified is True
+    assert len(fake_runtime.proposals) == 1
+    assert fake_runtime.proposals[0].arguments == {
+        "root_id": "desktop",
+        "relative_path": "nara",
+    }
+
+    # El resultado no vuelve a Ollama.
+    assert len(fake_ollama.calls) == 1
+
+
+def test_uses_requested_subdirectory_instead_of_model_path(
+    monkeypatch,
+) -> None:
+    tool_call = OllamaToolCall(
+        name=FILE_LIST_DIRECTORY_TOOL_NAME,
+        arguments={
+            "root_id": "desktop",
+            "relative_path": "Mods",
+        },
+    )
+
+    tool_result = (
+        build_file_list_directory_tool_result()
+    )
+    assert tool_result.data is not None
+    tool_result.data["relative_path"] = "nara"
+
+    fake_ollama = FakeOllamaClient(
+        [
+            build_turn(
+                content="",
+                duration_ms=5,
+                tool_calls=(tool_call,),
+            )
+        ]
+    )
+    fake_runtime = FakeToolRuntime(tool_result)
+
+    monkeypatch.setattr(
+        orchestrator_module,
+        "ollama_client",
+        fake_ollama,
+    )
+    monkeypatch.setattr(
+        orchestrator_module,
+        "tool_runtime",
+        fake_runtime,
+    )
+
+    response = asyncio.run(
+        ConversationOrchestrator().chat(
+            build_message(
+                "Lista los archivos de la carpeta nara."
+            )
+        )
+    )
+
+    assert (
+        "Contenido de la carpeta «nara»:"
+        in response.reply
+    )
+    assert response.tool_activity is not None
+    assert response.tool_activity.verified is True
+
+    assert len(fake_runtime.proposals) == 1
+    assert fake_runtime.proposals[0].arguments == {
+        "root_id": "desktop",
+        "relative_path": "nara",
+    }
+    assert len(fake_ollama.calls) == 1
+
+def test_does_not_return_unverified_nested_directory_content(
+    monkeypatch,
+) -> None:
+    fake_ollama = FakeOllamaClient(
+        [
+            build_turn(
+                content=(
+                    "Contenido de src: models, store y views."
+                ),
+                duration_ms=27,
+            )
+        ]
+    )
+    fake_runtime = FakeToolRuntime()
+
+    monkeypatch.setattr(
+        orchestrator_module,
+        "ollama_client",
+        fake_ollama,
+    )
+    monkeypatch.setattr(
+        orchestrator_module,
+        "tool_runtime",
+        fake_runtime,
+    )
+
+    response = asyncio.run(
+        ConversationOrchestrator().chat(
+            build_message(
+                "Dentro de la carpeta nara, muestra el "
+                "contenido de la carpeta src."
+            )
+        )
+    )
+
+    assert response.reply == (
+        "No puedo listar esa ubicación de forma "
+        "verificada. Por ahora solo puedo consultar "
+        "el nivel principal del Escritorio o una "
+        "única subcarpeta directa; no inventaré su "
+        "contenido."
+    )
+    assert "models" not in response.reply
+    assert "store" not in response.reply
+    assert "views" not in response.reply
+    assert response.tool_activity is None
+    assert fake_runtime.proposals == []
+    assert len(fake_ollama.calls) == 1

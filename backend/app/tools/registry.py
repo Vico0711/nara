@@ -5,7 +5,11 @@ from .contracts import (
     ToolContract,
     ToolRiskLevel,
 )
-from ..config import AUTHORIZED_APPLICATIONS
+from ..config import (
+    AUTHORIZED_APPLICATIONS,
+    AUTHORIZED_FILE_ROOTS,
+)
+
 class ToolRegistry:
     def __init__(self) -> None:
         self._contracts: dict[str, ToolContract] = {}
@@ -962,6 +966,143 @@ tool_registry.register(
                 "focus_api_accepted",
                 "foreground_after",
                 "access_denied_count",
+            ],
+            "additionalProperties": False,
+        },
+    )
+)
+
+tool_registry.register(
+    ToolContract(
+        name="files.list_directory",
+        display_name="Listar carpeta autorizada",
+        description=(
+            "Lista los elementos de una carpeta ubicada "
+            "dentro de una raíz autorizada, sin leer ni "
+            "modificar el contenido de los archivos."
+        ),
+        version="0.1.0",
+        capability="files",
+        action="list_directory",
+        risk_level=ToolRiskLevel.READ_ONLY,
+        confirmation_mode=ConfirmationMode.NEVER,
+        availability=ToolAvailability.AVAILABLE,
+        timeout_seconds=5,
+        input_schema={
+            "type": "object",
+            "properties": {
+                "root_id": {
+                    "enum": [
+                        root.root_id
+                        for root
+                        in AUTHORIZED_FILE_ROOTS
+                    ]
+                },
+                "relative_path": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512,
+                },
+            },
+            "required": [
+                "root_id",
+                "relative_path",
+            ],
+            "additionalProperties": False,
+        },
+        output_schema={
+            "type": "object",
+            "properties": {
+                "captured_at": {
+                    "type": "string",
+                    "minLength": 1,
+                },
+                "root_id": {
+                    "enum": [
+                        root.root_id
+                        for root
+                        in AUTHORIZED_FILE_ROOTS
+                    ]
+                },
+                "root_display_name": {
+                    "type": "string",
+                    "minLength": 1,
+                },
+                "relative_path": {
+                    "type": "string",
+                    "minLength": 1,
+                },
+                "entry_count": {
+                    "type": "integer",
+                    "minimum": 0,
+                },
+                "returned_count": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 200,
+                },
+                "truncated": {
+                    "type": "boolean",
+                },
+                "metadata_error_count": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 200,
+                },
+                "entries": {
+                    "type": "array",
+                    "maxItems": 200,
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "name": {
+                                "type": "string",
+                                "minLength": 1,
+                            },
+                            "kind": {
+                                "enum": [
+                                    "file",
+                                    "directory",
+                                    "symlink",
+                                    "other",
+                                ]
+                            },
+                            "size_bytes": {
+                                "anyOf": [
+                                    {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                    },
+                                    {
+                                        "type": "null",
+                                    },
+                                ]
+                            },
+                            "modified_at": {
+                                "type": "string",
+                                "minLength": 1,
+                            },
+                        },
+                        "required": [
+                            "name",
+                            "kind",
+                            "size_bytes",
+                            "modified_at",
+                        ],
+                        "additionalProperties": False,
+                    },
+                },
+            },
+            "required": [
+                "captured_at",
+                "root_id",
+                "root_display_name",
+                "relative_path",
+                "entry_count",
+                "returned_count",
+                "truncated",
+                "metadata_error_count",
+                "entries",
             ],
             "additionalProperties": False,
         },

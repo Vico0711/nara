@@ -25,6 +25,10 @@ APPLICATION_FOCUS_TOOL_NAME = (
     "applications.focus"
 )
 
+FILE_LIST_DIRECTORY_TOOL_NAME = (
+    "files.list_directory"
+)
+
 SYSTEM_TARGET_MARKERS = (
     "tu estado",
     "estado de nara",
@@ -338,6 +342,83 @@ APPLICATION_FOCUS_GUIDANCE_MARKERS = (
     "instrucciones para enfocar",
 )
 
+DESKTOP_ROOT_MARKERS = (
+    "mi escritorio",
+    "el escritorio",
+    "del escritorio",
+    "en el escritorio",
+)
+
+FILE_LIST_DIRECT_ACTION_MARKERS = (
+    "lista",
+    "listar",
+    "enumera",
+    "enumerar",
+    "que hay",
+)
+
+FILE_LIST_SHOW_ACTION_MARKERS = (
+    "muestra",
+    "muestrame",
+    "mostrar",
+    "ensena",
+    "ensename",
+)
+
+FILE_LIST_OBJECT_MARKERS = (
+    "contenido",
+    "archivos",
+    "carpeta",
+    "carpetas",
+    "elementos",
+)
+
+FILE_LIST_GUIDANCE_MARKERS = (
+    "como listar",
+    "como puedo listar",
+    "como mostrar archivos",
+    "explicame como listar",
+    "instrucciones para listar",
+)
+
+FILE_SUBDIRECTORY_PREFIX_PATTERN = re.compile(
+    r"\b(?:subcarpeta|carpeta)\s+",
+    re.IGNORECASE,
+)
+
+FILE_SUBDIRECTORY_DESKTOP_SUFFIX_PATTERN = re.compile(
+    (
+        r"(?:del escritorio|de mi escritorio|"
+        r"en el escritorio|en mi escritorio)"
+    ),
+    re.IGNORECASE,
+)
+
+FILE_SUBDIRECTORY_TRAILING_DESKTOP_PATTERN = re.compile(
+    (
+        r"\s+(?:del escritorio|de mi escritorio|"
+        r"en el escritorio|en mi escritorio)$"
+    ),
+    re.IGNORECASE,
+)
+
+INVALID_SUBDIRECTORY_CHARACTERS = frozenset(
+    '<>:"/\\|?*'
+)
+
+WINDOWS_RESERVED_NAMES = frozenset(
+    {
+        "con",
+        "prn",
+        "aux",
+        "nul",
+        *(f"com{index}" for index in range(1, 10)),
+        *(f"lpt{index}" for index in range(1, 10)),
+    }
+)
+
+MAX_SUBDIRECTORY_NAME_LENGTH = 255
+
 DIAGNOSTIC_TARGET_MARKERS = (
     "autoanalisis",
     "autodiagnostico",
@@ -508,6 +589,248 @@ def requests_application_focus(
     return (
         application_id is not None
         and has_focus_action
+    )
+
+def _strip_file_list_request_suffix(
+    value: str,
+) -> str:
+    candidate = value.strip()
+
+    candidate = re.sub(
+        r"[.!?]+\s*$",
+        "",
+        candidate,
+    ).strip()
+
+    candidate = re.sub(
+        r",?\s+por favor\s*$",
+        "",
+        candidate,
+        flags=re.IGNORECASE,
+    ).strip()
+
+    candidate = re.sub(
+        r"[.!?]+\s*$",
+        "",
+        candidate,
+    ).strip()
+
+    return candidate
+
+
+def _is_safe_direct_subdirectory_name(
+    value: str,
+) -> bool:
+    if (
+        not value
+        or len(value) > MAX_SUBDIRECTORY_NAME_LENGTH
+        or value in {".", ".."}
+    ):
+        return False
+
+    if value.endswith((".", " ")):
+        return False
+
+    if any(
+        ord(character) < 32
+        for character in value
+    ):
+        return False
+
+    if any(
+        character in INVALID_SUBDIRECTORY_CHARACTERS
+        for character in value
+    ):
+        return False
+
+    base_name = value.split(".", 1)[0].casefold()
+
+    return base_name not in WINDOWS_RESERVED_NAMES
+
+
+def _requested_direct_subdirectory(
+    message: str,
+) -> str | None:
+    matches = list(
+        FILE_SUBDIRECTORY_PREFIX_PATTERN.finditer(
+            message
+        )
+    )
+
+    if len(matches) != 1:
+        return None
+
+    remainder = message[matches[0].end():]
+    remainder = _strip_file_list_request_suffix(
+        remainder
+    )
+
+    if not remainder:
+        return None
+
+    quote_pairs = {
+        '"': '"',
+        "“": "”",
+        "«": "»",
+    }
+    opening_quote = remainder[0]
+
+    if opening_quote in quote_pairs:
+        closing_quote = quote_pairs[opening_quote]
+        closing_index = remainder.find(
+            closing_quote,
+            1,
+        )
+
+        if closing_index == -1:
+            return None
+
+        name = remainder[1:closing_index].strip()
+        trailing_text = (
+            remainder[closing_index + 1:]
+            .strip()
+        )
+
+        if (
+            trailing_text
+            and FILE_SUBDIRECTORY_DESKTOP_SUFFIX_PATTERN
+            .fullmatch(trailing_text)
+            is None
+        ):
+            return None
+    else:
+        suffix_match = (
+            FILE_SUBDIRECTORY_TRAILING_DESKTOP_PATTERN
+            .search(remainder)
+        )
+
+        if suffix_match is not None:
+            remainder = remainder[
+                :suffix_match.start()
+            ].rstrip()
+
+        name = remainder.strip()
+        normalized_name = _normalize_text(name)
+
+        if (
+            " y " in normalized_name
+            or " o " in normalized_name
+        ):
+            return None
+
+    if not _is_safe_direct_subdirectory_name(name):
+        return None
+
+    return name
+
+
+def _has_file_list_action(
+    normalized: str,
+) -> bool:
+    has_direct_action = any(
+        _contains_phrase(normalized, marker)
+        for marker
+        in FILE_LIST_DIRECT_ACTION_MARKERS
+    )
+    has_show_action = any(
+        _contains_phrase(normalized, marker)
+        for marker
+        in FILE_LIST_SHOW_ACTION_MARKERS
+    )
+    has_listing_object = any(
+        _contains_phrase(normalized, marker)
+        for marker in FILE_LIST_OBJECT_MARKERS
+    )
+
+    return (
+        has_direct_action
+        or (
+            has_show_action
+            and has_listing_object
+        )
+    )
+
+def has_file_list_intent(
+    message: str,
+) -> bool:
+    normalized = _normalize_text(message)
+
+    if _contains_any(
+        normalized,
+        FILE_LIST_GUIDANCE_MARKERS,
+    ):
+        return False
+
+    if not _has_file_list_action(normalized):
+        return False
+
+    has_desktop_target = any(
+        _contains_phrase(normalized, marker)
+        for marker in DESKTOP_ROOT_MARKERS
+    )
+    has_subdirectory_reference = (
+        FILE_SUBDIRECTORY_PREFIX_PATTERN.search(
+            message
+        )
+        is not None
+    )
+
+    return (
+        has_desktop_target
+        or has_subdirectory_reference
+    )
+
+def requested_file_list_arguments(
+    message: str,
+) -> dict[str, str] | None:
+    normalized = _normalize_text(message)
+
+    if _contains_any(
+        normalized,
+        FILE_LIST_GUIDANCE_MARKERS,
+    ):
+        return None
+
+    if not _has_file_list_action(normalized):
+        return None
+
+    has_subdirectory_reference = (
+        FILE_SUBDIRECTORY_PREFIX_PATTERN.search(
+            message
+        )
+        is not None
+    )
+
+    if has_subdirectory_reference:
+        relative_path = (
+            _requested_direct_subdirectory(message)
+        )
+
+        if relative_path is None:
+            return None
+    else:
+        has_desktop_target = any(
+            _contains_phrase(normalized, marker)
+            for marker in DESKTOP_ROOT_MARKERS
+        )
+
+        if not has_desktop_target:
+            return None
+
+        relative_path = "."
+
+    return {
+        "root_id": "desktop",
+        "relative_path": relative_path,
+    }
+
+
+def requests_file_list_directory(
+    message: str,
+) -> bool:
+    return (
+        requested_file_list_arguments(message)
+        is not None
     )
 
 def requests_application_status(
@@ -681,6 +1004,9 @@ def _select_requested_tool(
 
     if requests_system_gpu(message):
         return (SYSTEM_GPU_TOOL_NAME,)
+
+    if requests_file_list_directory(message):
+        return (FILE_LIST_DIRECTORY_TOOL_NAME,)
 
     if requests_application_focus(message):
         return (APPLICATION_FOCUS_TOOL_NAME,)

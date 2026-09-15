@@ -25,8 +25,10 @@ from .config import AUTHORIZED_APPLICATIONS
 
 from .tool_intent_router import (
     has_file_list_intent,
+    has_file_search_intent,
     requested_application_id,
     requested_file_list_arguments,
+    requested_file_search_arguments,
     select_tool_names,
 )
 
@@ -54,6 +56,7 @@ APPLICATION_FOCUS_TOOL_NAME = (
 FILE_LIST_DIRECTORY_TOOL_NAME = (
     "files.list_directory"
 )
+FILE_SEARCH_TOOL_NAME = "files.search"
 
 DIAGNOSTIC_CHECK_NAMES = {
     "status": "Componentes básicos",
@@ -1451,6 +1454,252 @@ def _build_file_list_directory_reply(
 
     return "\n".join(lines)
 
+def _build_file_search_reply(
+    data: dict[str, Any],
+) -> str:
+    root_display_name = str(
+        data.get("root_display_name")
+        or "carpeta autorizada"
+    )
+    query = str(
+        data.get("query")
+        or "consulta"
+    )
+
+    results = data.get("results", [])
+
+    if not isinstance(results, list):
+        results = []
+
+    returned_count = data.get(
+        "returned_count",
+        len(results),
+    )
+
+    if (
+        not isinstance(returned_count, int)
+        or isinstance(returned_count, bool)
+        or returned_count < 0
+    ):
+        returned_count = len(results)
+
+    result_limit_reached = (
+        data.get("result_limit_reached")
+        is True
+    )
+    visit_limit_reached = (
+        data.get("visit_limit_reached")
+        is True
+    )
+
+    excluded_directory_count = data.get(
+        "excluded_directory_count",
+        0,
+    )
+    skipped_link_count = data.get(
+        "skipped_link_count",
+        0,
+    )
+    skipped_boundary_count = data.get(
+        "skipped_boundary_count",
+        0,
+    )
+    access_error_count = data.get(
+        "access_error_count",
+        0,
+    )
+
+    lines = [
+        (
+            f"Resultados de la búsqueda «{query}» "
+            f"en el {root_display_name}:"
+        ),
+        "",
+    ]
+
+    displayed_results = 0
+
+    for result in results:
+        if not isinstance(result, dict):
+            continue
+
+        relative_path = str(
+            result.get("relative_path")
+            or result.get("name")
+            or "Elemento sin nombre"
+        )
+        kind = result.get("kind")
+
+        if kind == "directory":
+            description = (
+                f"Carpeta: {relative_path}"
+            )
+        elif kind == "file":
+            size = _format_file_size(
+                result.get("size_bytes")
+            )
+            description = (
+                f"Archivo: {relative_path} "
+                f"({size})"
+            )
+        elif kind == "symlink":
+            description = (
+                f"Enlace: {relative_path}"
+            )
+        else:
+            description = (
+                f"Elemento: {relative_path}"
+            )
+
+        lines.append(f"• {description}")
+        displayed_results += 1
+
+    if displayed_results == 0:
+        lines.append(
+            "No se encontraron archivos ni carpetas "
+            f"cuyo nombre contenga «{query}» dentro "
+            "del alcance inspeccionado."
+        )
+
+    if result_limit_reached:
+        lines.extend(
+            [
+                "",
+                (
+                    "Se muestra 1 coincidencia porque "
+                    "se alcanzó el límite actual de resultados."
+                    if returned_count == 1
+                    else (
+                        f"Se muestran {returned_count} "
+                        "coincidencias porque se alcanzó "
+                        "el límite actual de resultados."
+                    )
+                )
+            ]
+        )
+    elif visit_limit_reached:
+        lines.extend(
+            [
+                "",
+                (
+                    f"Se encontraron {returned_count} "
+                    "coincidencias antes de alcanzar "
+                    "el límite actual de recorrido."
+                ),
+            ]
+        )
+    elif displayed_results > 0:
+        coincidence_label = (
+            "1 coincidencia"
+            if returned_count == 1
+            else (
+                f"{returned_count} coincidencias"
+            )
+        )
+
+        lines.extend(
+            [
+                "",
+                (
+                    f"Se encontraron "
+                    f"{coincidence_label}."
+                ),
+            ]
+        )
+
+    warnings: list[str] = []
+
+    if (
+        isinstance(excluded_directory_count, int)
+        and not isinstance(
+            excluded_directory_count,
+            bool,
+        )
+        and excluded_directory_count > 0
+    ):
+        excluded_label = (
+            "1 carpeta excluida"
+            if excluded_directory_count == 1
+            else (
+                f"{excluded_directory_count} "
+                "carpetas excluidas"
+            )
+        )
+
+        warnings.append(
+            "No se inspeccionó el contenido de "
+            f"{excluded_label} por seguridad o "
+            "rendimiento."
+        )
+
+    skipped_count = 0
+
+    for value in (
+        skipped_link_count,
+        skipped_boundary_count,
+    ):
+        if (
+            isinstance(value, int)
+            and not isinstance(value, bool)
+            and value > 0
+        ):
+            skipped_count += value
+
+    if skipped_count > 0:
+        skipped_label = (
+            "1 enlace o ruta"
+            if skipped_count == 1
+            else (
+                f"{skipped_count} enlaces o rutas"
+            )
+        )
+
+        warnings.append(
+            f"Se omitieron {skipped_label} porque "
+            "no podían recorrerse de forma segura "
+            "dentro de la raíz autorizada."
+        )
+
+    if (
+        isinstance(access_error_count, int)
+        and not isinstance(
+            access_error_count,
+            bool,
+        )
+        and access_error_count > 0
+    ):
+        affected_label = (
+            "1 ubicación"
+            if access_error_count == 1
+            else (
+                f"{access_error_count} ubicaciones"
+            )
+        )
+
+        warnings.append(
+            "No fue posible consultar "
+            f"{affected_label} durante el recorrido; "
+            "los resultados podrían ser incompletos."
+        )
+
+    if warnings:
+        lines.append("")
+        lines.extend(warnings)
+
+    lines.extend(
+        [
+            "",
+            (
+                "La búsqueda fue de solo lectura y "
+                "comparó únicamente nombres y metadatos; "
+                "no abrió ni leyó el contenido de los "
+                "archivos."
+            ),
+        ]
+    )
+
+    return "\n".join(lines)
+
 class ConversationOrchestrator:
     async def chat(
         self,
@@ -1465,6 +1714,7 @@ class ConversationOrchestrator:
         ]
 
         latest_message = messages[-1]
+
         file_list_intent = has_file_list_intent(
             latest_message.content
         )
@@ -1474,7 +1724,19 @@ class ConversationOrchestrator:
             )
         )
 
+        file_search_intent = (
+            has_file_search_intent(
+                latest_message.content
+            )
+        )
+        safe_file_search_arguments = (
+            requested_file_search_arguments(
+                latest_message.content
+            )
+        )
+
         selected_tool_names = select_tool_names(messages)
+
         selected_tools = _available_ollama_tools(
             selected_tool_names
         )
@@ -1483,6 +1745,22 @@ class ConversationOrchestrator:
             conversation,
             tools=selected_tools or None,
         )
+
+        if (
+            file_search_intent
+            and safe_file_search_arguments is None
+        ):
+            return ChatResponse(
+                reply=(
+                    "No ejecuté la búsqueda porque no "
+                    "pude identificar de forma segura un "
+                    "nombre concreto. Indica al menos dos "
+                    "caracteres del nombre del archivo o "
+                    "carpeta que deseas encontrar."
+                ),
+                model=first_turn.model,
+                duration_ms=first_turn.duration_ms,
+            )
 
         if (
             file_list_intent
@@ -1614,6 +1892,31 @@ class ConversationOrchestrator:
             proposal_arguments = (
                 expected_file_arguments
             )
+
+        if call.name == FILE_SEARCH_TOOL_NAME:
+            expected_search_arguments = (
+                requested_file_search_arguments(
+                    latest_message.content
+                )
+            )
+
+            if expected_search_arguments is None:
+                return ChatResponse(
+                    reply=(
+                        "No ejecuté la búsqueda porque "
+                        "no pude identificar de forma "
+                        "segura el nombre solicitado."
+                    ),
+                    model=first_turn.model,
+                    duration_ms=first_turn.duration_ms,
+                )
+
+            # La raíz y la consulta proceden del router
+            # determinista, no de Ollama.
+            proposal_arguments = (
+                expected_search_arguments
+            )
+
         try:
             proposal = ToolCallProposal(
                 tool_name=call.name,
@@ -1769,6 +2072,16 @@ class ConversationOrchestrator:
         ):
             return ChatResponse(
                 reply=_build_file_list_directory_reply(
+                    result.data
+                ),
+                model=first_turn.model,
+                duration_ms=first_turn.duration_ms,
+                tool_activity=activity,
+            )
+
+        if result.tool_name == FILE_SEARCH_TOOL_NAME:
+            return ChatResponse(
+                reply=_build_file_search_reply(
                     result.data
                 ),
                 model=first_turn.model,

@@ -27,6 +27,7 @@ AVAILABLE_READ_ONLY_TOOLS = (
     "system.inspect_diagnostics",
     "applications.inspect_status",
     "files.list_directory",
+    "files.search",
 )
 
 AVAILABLE_CONFIRMATION_TOOLS = (
@@ -123,13 +124,20 @@ def test_supervisor_prepares_available_read_only_tool(
     client: TestClient,
     tool_name: str,
 ) -> None:
-    arguments = (
-        {
+    arguments_by_tool_name = {
+        "files.list_directory": {
             "root_id": "desktop",
             "relative_path": ".",
-        }
-        if tool_name == "files.list_directory"
-        else {}
+        },
+        "files.search": {
+            "root_id": "desktop",
+            "query": "informe",
+        },
+    }
+
+    arguments = arguments_by_tool_name.get(
+        tool_name,
+        {},
     )
 
     response = client.post(

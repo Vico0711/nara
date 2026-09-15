@@ -4,6 +4,7 @@ from app.tool_intent_router import (
     APPLICATION_OPEN_TOOL_NAME,
     APPLICATION_STATUS_TOOL_NAME,
     FILE_LIST_DIRECTORY_TOOL_NAME,
+    FILE_SEARCH_TOOL_NAME,
     SYSTEM_DIAGNOSTICS_TOOL_NAME,
     SYSTEM_GPU_TOOL_NAME,
     SYSTEM_PROCESSES_TOOL_NAME,
@@ -11,6 +12,8 @@ from app.tool_intent_router import (
     SYSTEM_RESOURCES_TOOL_NAME,
     SYSTEM_STATUS_TOOL_NAME,
     has_file_list_intent,
+    has_file_search_intent,
+    requested_file_search_arguments,
     requested_application_id,
     requested_file_list_arguments,
     select_tool_names,
@@ -853,6 +856,154 @@ def test_detects_unsupported_nested_directory_intent(
     )
 
     # Todavía no existe una ruta ejecutable segura.
+    assert select_tool_names(
+        build_messages(message)
+    ) == ()
+
+def test_selects_desktop_file_search() -> None:
+    message = (
+        "Busca mi currículum en el Escritorio."
+    )
+
+    selected = select_tool_names(
+        build_messages(message)
+    )
+
+    assert selected == (
+        FILE_SEARCH_TOOL_NAME,
+    )
+
+    assert requested_file_search_arguments(
+        message
+    ) == {
+        "root_id": "desktop",
+        "query": "currículum",
+    }
+
+
+def test_selects_named_file_search() -> None:
+    message = (
+        "Encuentra archivos llamados informe."
+    )
+
+    selected = select_tool_names(
+        build_messages(message)
+    )
+
+    assert selected == (
+        FILE_SEARCH_TOOL_NAME,
+    )
+
+    assert requested_file_search_arguments(
+        message
+    ) == {
+        "root_id": "desktop",
+        "query": "informe",
+    }
+
+
+def test_selects_named_directory_search() -> None:
+    message = (
+        "Busca una carpeta llamada Finanzas."
+    )
+
+    selected = select_tool_names(
+        build_messages(message)
+    )
+
+    assert selected == (
+        FILE_SEARCH_TOOL_NAME,
+    )
+
+    assert requested_file_search_arguments(
+        message
+    ) == {
+        "root_id": "desktop",
+        "query": "Finanzas",
+    }
+
+
+def test_preserves_quoted_file_search_query(
+) -> None:
+    message = (
+        'Localiza el archivo "Informe Final.pdf" '
+        "en mi Escritorio."
+    )
+
+    assert requested_file_search_arguments(
+        message
+    ) == {
+        "root_id": "desktop",
+        "query": "Informe Final.pdf",
+    }
+
+
+def test_ignores_file_search_guidance() -> None:
+    message = (
+        "Explícame cómo buscar archivos "
+        "en mi Escritorio."
+    )
+
+    assert has_file_search_intent(
+        message
+    ) is False
+
+    assert select_tool_names(
+        build_messages(message)
+    ) == ()
+
+
+def test_does_not_treat_application_as_file_search(
+) -> None:
+    message = "Busca Opera."
+
+    assert has_file_search_intent(
+        message
+    ) is False
+
+    assert requested_file_search_arguments(
+        message
+    ) is None
+
+    assert select_tool_names(
+        build_messages(message)
+    ) == ()
+
+
+def test_rejects_file_search_without_query(
+) -> None:
+    message = (
+        "Busca archivos en mi Escritorio."
+    )
+
+    assert has_file_search_intent(
+        message
+    ) is True
+
+    assert requested_file_search_arguments(
+        message
+    ) is None
+
+    assert select_tool_names(
+        build_messages(message)
+    ) == ()
+
+
+def test_rejects_path_as_file_search_query(
+) -> None:
+    message = (
+        r"Busca el archivo ..\secret "
+        "en mi Escritorio."
+    )
+
+    assert has_file_search_intent(
+        message
+    ) is True
+
+    assert requested_file_search_arguments(
+        message
+    ) is None
+
     assert select_tool_names(
         build_messages(message)
     ) == ()

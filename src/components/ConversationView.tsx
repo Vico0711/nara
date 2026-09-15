@@ -63,6 +63,9 @@ function getToolDisplayName(toolName: string): string {
         case "files.list_directory":
             return "Contenido del Escritorio";
 
+        case "files.search":
+            return "Buscar archivos";
+
         case "applications.open":
             return "Abrir aplicación";
 

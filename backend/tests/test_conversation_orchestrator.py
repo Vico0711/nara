@@ -34,6 +34,7 @@ APPLICATION_FOCUS_TOOL_NAME = (
 FILE_LIST_DIRECTORY_TOOL_NAME = (
     "files.list_directory"
 )
+FILE_SEARCH_TOOL_NAME = "files.search"
 
 class FakeOllamaClient:
     def __init__(
@@ -517,6 +518,77 @@ def build_file_list_directory_tool_result(
                 "fue verificado."
             ),
             evidence={"verified": True},
+        ),
+        started_at=now,
+        completed_at=now,
+    )
+
+def build_file_search_tool_result(
+    status: ToolRunStatus = ToolRunStatus.SUCCESS,
+) -> ToolRunResult:
+    now = datetime.now(timezone.utc)
+    successful = status == ToolRunStatus.SUCCESS
+
+    return ToolRunResult(
+        request_id=uuid4(),
+        tool_name=FILE_SEARCH_TOOL_NAME,
+        status=status,
+        summary=(
+            "La búsqueda terminó correctamente."
+            if successful
+            else "La búsqueda no pudo completarse."
+        ),
+        data=(
+            {
+                "captured_at": now.isoformat(),
+                "root_id": "desktop",
+                "root_display_name": "Escritorio",
+                "query": "informe",
+                "visited_entry_count": 35,
+                "returned_count": 2,
+                "excluded_directory_count": 0,
+                "skipped_link_count": 0,
+                "skipped_boundary_count": 0,
+                "access_error_count": 0,
+                "result_limit_reached": False,
+                "visit_limit_reached": False,
+                "truncated": False,
+                "results": [
+                    {
+                        "name": "Informe final.pdf",
+                        "relative_path": (
+                            "Documentos/"
+                            "Informe final.pdf"
+                        ),
+                        "kind": "file",
+                        "size_bytes": 2048,
+                        "modified_at": now.isoformat(),
+                    },
+                    {
+                        "name": "Informes",
+                        "relative_path": (
+                            "Proyectos/Informes"
+                        ),
+                        "kind": "directory",
+                        "size_bytes": None,
+                        "modified_at": now.isoformat(),
+                    },
+                ],
+            }
+            if successful
+            else None
+        ),
+        verification=(
+            VerificationResult(
+                passed=True,
+                summary=(
+                    "La búsqueda en la carpeta "
+                    "autorizada fue verificada."
+                ),
+                evidence={"verified": True},
+            )
+            if successful
+            else None
         ),
         started_at=now,
         completed_at=now,
@@ -2147,4 +2219,293 @@ def test_does_not_return_unverified_nested_directory_content(
     assert "views" not in response.reply
     assert response.tool_activity is None
     assert fake_runtime.proposals == []
+    assert len(fake_ollama.calls) == 1
+
+def test_returns_deterministic_file_search(
+    monkeypatch,
+) -> None:
+    tool_call = OllamaToolCall(
+        name=FILE_SEARCH_TOOL_NAME,
+        arguments={
+            "root_id": "desktop",
+            "query": "informe",
+        },
+    )
+    fake_ollama = FakeOllamaClient(
+        [
+            build_turn(
+                content="",
+                duration_ms=5,
+                tool_calls=(tool_call,),
+            )
+        ]
+    )
+    fake_runtime = FakeToolRuntime(
+        build_file_search_tool_result()
+    )
+
+    monkeypatch.setattr(
+        orchestrator_module,
+        "ollama_client",
+        fake_ollama,
+    )
+    monkeypatch.setattr(
+        orchestrator_module,
+        "tool_runtime",
+        fake_runtime,
+    )
+
+    response = asyncio.run(
+        ConversationOrchestrator().chat(
+            build_message(
+                "Busca archivos llamados informe."
+            )
+        )
+    )
+
+    assert response.reply == (
+        "Resultados de la búsqueda «informe» "
+        "en el Escritorio:\n\n"
+        "• Archivo: Documentos/Informe final.pdf "
+        "(2,0 KiB)\n"
+        "• Carpeta: Proyectos/Informes\n\n"
+        "Se encontraron 2 coincidencias.\n\n"
+        "La búsqueda fue de solo lectura y comparó "
+        "únicamente nombres y metadatos; no abrió ni "
+        "leyó el contenido de los archivos."
+    )
+
+    assert response.tool_activity is not None
+    assert response.tool_activity.status == "success"
+    assert response.tool_activity.verified is True
+
+    assert len(fake_runtime.proposals) == 1
+    assert fake_runtime.proposals[0].arguments == {
+        "root_id": "desktop",
+        "query": "informe",
+    }
+
+    # Los nombres encontrados no regresan a Ollama.
+    assert len(fake_ollama.calls) == 1
+
+
+def test_uses_router_arguments_for_file_search(
+    monkeypatch,
+) -> None:
+    tool_call = OllamaToolCall(
+        name=FILE_SEARCH_TOOL_NAME,
+        arguments={
+            "root_id": "documents",
+            "query": "contraseñas",
+        },
+    )
+    fake_ollama = FakeOllamaClient(
+        [
+            build_turn(
+                content="",
+                duration_ms=5,
+                tool_calls=(tool_call,),
+            )
+        ]
+    )
+    fake_runtime = FakeToolRuntime(
+        build_file_search_tool_result()
+    )
+
+    monkeypatch.setattr(
+        orchestrator_module,
+        "ollama_client",
+        fake_ollama,
+    )
+    monkeypatch.setattr(
+        orchestrator_module,
+        "tool_runtime",
+        fake_runtime,
+    )
+
+    response = asyncio.run(
+        ConversationOrchestrator().chat(
+            build_message(
+                "Busca archivos llamados informe."
+            )
+        )
+    )
+
+    assert "Resultados de la búsqueda" in (
+        response.reply
+    )
+
+    assert len(fake_runtime.proposals) == 1
+    assert fake_runtime.proposals[0].arguments == {
+        "root_id": "desktop",
+        "query": "informe",
+    }
+
+    assert len(fake_ollama.calls) == 1
+
+
+def test_file_search_reports_no_results(
+) -> None:
+    result = build_file_search_tool_result()
+
+    assert result.data is not None
+
+    result.data["results"] = []
+    result.data["returned_count"] = 0
+
+    reply = (
+        orchestrator_module
+        ._build_file_search_reply(
+            result.data
+        )
+    )
+
+    assert (
+        "No se encontraron archivos ni carpetas "
+        "cuyo nombre contenga «informe»"
+        in reply
+    )
+    assert "dentro del alcance inspeccionado" in reply
+    assert (
+        "no abrió ni leyó el contenido"
+        in reply
+    )
+
+
+def test_file_search_reports_partial_results(
+) -> None:
+    result = build_file_search_tool_result()
+
+    assert result.data is not None
+
+    result.data["results"] = [
+        result.data["results"][0]
+    ]
+    result.data["returned_count"] = 1
+    result.data["result_limit_reached"] = True
+    result.data["truncated"] = True
+    result.data["excluded_directory_count"] = 2
+    result.data["skipped_link_count"] = 1
+    result.data["skipped_boundary_count"] = 1
+    result.data["access_error_count"] = 1
+
+    reply = (
+        orchestrator_module
+        ._build_file_search_reply(
+            result.data
+        )
+    )
+
+    assert (
+        "Se muestra 1 coincidencia porque "
+        "se alcanzó el límite actual"
+        in reply
+    )
+    assert "2 carpetas excluidas" in reply
+    assert "2 enlaces o rutas" in reply
+    assert "1 ubicación" in reply
+    assert "resultados podrían ser incompletos" in reply
+
+
+def test_rejects_file_search_without_safe_query(
+    monkeypatch,
+) -> None:
+    fake_ollama = FakeOllamaClient(
+        [
+            build_turn(
+                content=(
+                    "Encontré varios archivos privados."
+                ),
+                duration_ms=5,
+            )
+        ]
+    )
+    fake_runtime = FakeToolRuntime()
+
+    monkeypatch.setattr(
+        orchestrator_module,
+        "ollama_client",
+        fake_ollama,
+    )
+    monkeypatch.setattr(
+        orchestrator_module,
+        "tool_runtime",
+        fake_runtime,
+    )
+
+    response = asyncio.run(
+        ConversationOrchestrator().chat(
+            build_message(
+                "Busca archivos en mi Escritorio."
+            )
+        )
+    )
+
+    assert response.reply == (
+        "No ejecuté la búsqueda porque no pude "
+        "identificar de forma segura un nombre "
+        "concreto. Indica al menos dos caracteres "
+        "del nombre del archivo o carpeta que deseas "
+        "encontrar."
+    )
+
+    assert "privados" not in response.reply
+    assert response.tool_activity is None
+    assert fake_runtime.proposals == []
+    assert len(fake_ollama.calls) == 1
+
+
+def test_does_not_return_failed_file_search(
+    monkeypatch,
+) -> None:
+    tool_call = OllamaToolCall(
+        name=FILE_SEARCH_TOOL_NAME,
+        arguments={
+            "root_id": "desktop",
+            "query": "informe",
+        },
+    )
+    fake_ollama = FakeOllamaClient(
+        [
+            build_turn(
+                content="",
+                duration_ms=5,
+                tool_calls=(tool_call,),
+            )
+        ]
+    )
+    fake_runtime = FakeToolRuntime(
+        build_file_search_tool_result(
+            ToolRunStatus.FAILURE
+        )
+    )
+
+    monkeypatch.setattr(
+        orchestrator_module,
+        "ollama_client",
+        fake_ollama,
+    )
+    monkeypatch.setattr(
+        orchestrator_module,
+        "tool_runtime",
+        fake_runtime,
+    )
+
+    response = asyncio.run(
+        ConversationOrchestrator().chat(
+            build_message(
+                "Busca archivos llamados informe."
+            )
+        )
+    )
+
+    assert (
+        "No pude completar la consulta solicitada."
+        in response.reply
+    )
+    assert "Informe final.pdf" not in response.reply
+
+    assert response.tool_activity is not None
+    assert response.tool_activity.status == "failure"
+    assert len(fake_runtime.proposals) == 1
     assert len(fake_ollama.calls) == 1

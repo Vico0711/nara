@@ -1108,3 +1108,169 @@ tool_registry.register(
         },
     )
 )
+
+tool_registry.register(
+    ToolContract(
+        name="files.search",
+        display_name="Buscar archivos y carpetas",
+        description=(
+            "Busca recursivamente archivos y carpetas "
+            "por nombre dentro de una raíz autorizada. "
+            "No abre ni lee el contenido de los archivos."
+        ),
+        version="0.1.0",
+        capability="files",
+        action="search",
+        risk_level=ToolRiskLevel.READ_ONLY,
+        confirmation_mode=ConfirmationMode.NEVER,
+        availability=ToolAvailability.AVAILABLE,
+        timeout_seconds=8,
+        input_schema={
+            "type": "object",
+            "properties": {
+                "root_id": {
+                    "enum": [
+                        root.root_id
+                        for root
+                        in AUTHORIZED_FILE_ROOTS
+                    ]
+                },
+                "query": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 128,
+                },
+            },
+            "required": [
+                "root_id",
+                "query",
+            ],
+            "additionalProperties": False,
+        },
+        output_schema={
+            "type": "object",
+            "properties": {
+                "captured_at": {
+                    "type": "string",
+                    "minLength": 1,
+                },
+                "root_id": {
+                    "enum": [
+                        root.root_id
+                        for root
+                        in AUTHORIZED_FILE_ROOTS
+                    ]
+                },
+                "root_display_name": {
+                    "type": "string",
+                    "minLength": 1,
+                },
+                "query": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 128,
+                },
+                "visited_entry_count": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 5000,
+                },
+                "returned_count": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100,
+                },
+                "excluded_directory_count": {
+                    "type": "integer",
+                    "minimum": 0,
+                },
+                "skipped_link_count": {
+                    "type": "integer",
+                    "minimum": 0,
+                },
+                "skipped_boundary_count": {
+                    "type": "integer",
+                    "minimum": 0,
+                },
+                "access_error_count": {
+                    "type": "integer",
+                    "minimum": 0,
+                },
+                "result_limit_reached": {
+                    "type": "boolean",
+                },
+                "visit_limit_reached": {
+                    "type": "boolean",
+                },
+                "truncated": {
+                    "type": "boolean",
+                },
+                "results": {
+                    "type": "array",
+                    "maxItems": 100,
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "name": {
+                                "type": "string",
+                                "minLength": 1,
+                            },
+                            "relative_path": {
+                                "type": "string",
+                                "minLength": 1,
+                            },
+                            "kind": {
+                                "enum": [
+                                    "file",
+                                    "directory",
+                                    "symlink",
+                                    "other",
+                                ]
+                            },
+                            "size_bytes": {
+                                "anyOf": [
+                                    {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                    },
+                                    {
+                                        "type": "null",
+                                    },
+                                ]
+                            },
+                            "modified_at": {
+                                "type": "string",
+                                "minLength": 1,
+                            },
+                        },
+                        "required": [
+                            "name",
+                            "relative_path",
+                            "kind",
+                            "size_bytes",
+                            "modified_at",
+                        ],
+                        "additionalProperties": False,
+                    },
+                },
+            },
+            "required": [
+                "captured_at",
+                "root_id",
+                "root_display_name",
+                "query",
+                "visited_entry_count",
+                "returned_count",
+                "excluded_directory_count",
+                "skipped_link_count",
+                "skipped_boundary_count",
+                "access_error_count",
+                "result_limit_reached",
+                "visit_limit_reached",
+                "truncated",
+                "results",
+            ],
+            "additionalProperties": False,
+        },
+    )
+)

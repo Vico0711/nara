@@ -29,6 +29,8 @@ FILE_LIST_DIRECTORY_TOOL_NAME = (
     "files.list_directory"
 )
 
+FILE_SEARCH_TOOL_NAME = "files.search"
+
 SYSTEM_TARGET_MARKERS = (
     "tu estado",
     "estado de nara",
@@ -347,6 +349,98 @@ DESKTOP_ROOT_MARKERS = (
     "el escritorio",
     "del escritorio",
     "en el escritorio",
+)
+
+FILE_SEARCH_ACTION_MARKERS = (
+    "busca",
+    "buscar",
+    "buscame",
+    "encuentra",
+    "encontrar",
+    "encuentrame",
+    "localiza",
+    "localizar",
+    "localizame",
+)
+
+
+FILE_SEARCH_OBJECT_MARKERS = (
+    "archivo",
+    "archivos",
+    "documento",
+    "documentos",
+    "carpeta",
+    "carpetas",
+)
+
+
+FILE_SEARCH_GUIDANCE_MARKERS = (
+    "como buscar",
+    "como puedo buscar",
+    "como encontrar",
+    "como puedo encontrar",
+    "explicame como buscar",
+    "instrucciones para buscar",
+)
+
+
+MAX_FILE_SEARCH_QUERY_LENGTH = 128
+
+
+FILE_SEARCH_ACTION_PATTERN = re.compile(
+    (
+        r"\b(?:"
+        r"búscame|buscame|busca|buscar|"
+        r"encuéntrame|encuentrame|encuentra|encontrar|"
+        r"localízame|localizame|localiza|localizar"
+        r")\b"
+    ),
+    re.IGNORECASE,
+)
+
+
+FILE_SEARCH_DESKTOP_SUFFIX_PATTERN = re.compile(
+    (
+        r",?\s+(?:"
+        r"en|dentro\s+de|del|de"
+        r")\s+(?:mi\s+|el\s+)?escritorio$"
+    ),
+    re.IGNORECASE,
+)
+
+
+FILE_SEARCH_DETERMINER_PATTERN = re.compile(
+    (
+        r"^(?:"
+        r"un|una|el|la|los|las|mi|mis"
+        r")(?:\s+|$)"
+    ),
+    re.IGNORECASE,
+)
+
+
+FILE_SEARCH_OBJECT_PATTERN = re.compile(
+    (
+        r"^(?:"
+        r"archivo|archivos|"
+        r"documento|documentos|"
+        r"carpeta|carpetas"
+        r")(?:\s+|$)"
+    ),
+    re.IGNORECASE,
+)
+
+
+FILE_SEARCH_NAMING_PATTERN = re.compile(
+    (
+        r"^(?:"
+        r"llamado|llamada|llamados|llamadas|"
+        r"nombrado|nombrada|nombrados|nombradas|"
+        r"con\s+el\s+nombre\s+de|"
+        r"que\s+se\s+llame"
+        r")(?:\s+|$)"
+    ),
+    re.IGNORECASE,
 )
 
 FILE_LIST_DIRECT_ACTION_MARKERS = (
@@ -833,6 +927,236 @@ def requests_file_list_directory(
         is not None
     )
 
+def _strip_file_search_suffix(
+    value: str,
+) -> str:
+    candidate = value.strip()
+
+    candidate = re.sub(
+        r"[.!?]+\s*$",
+        "",
+        candidate,
+    ).strip()
+
+    candidate = re.sub(
+        r",?\s+por favor\s*$",
+        "",
+        candidate,
+        flags=re.IGNORECASE,
+    ).strip()
+
+    candidate = re.sub(
+        r"[.!?]+\s*$",
+        "",
+        candidate,
+    ).strip()
+
+    candidate = (
+        FILE_SEARCH_DESKTOP_SUFFIX_PATTERN.sub(
+            "",
+            candidate,
+        ).strip()
+    )
+
+    return candidate.rstrip(" ,;:").strip()
+
+
+def _unwrap_file_search_quotes(
+    value: str,
+) -> str | None:
+    quote_pairs = {
+        '"': '"',
+        "“": "”",
+        "«": "»",
+    }
+
+    if not value:
+        return None
+
+    opening_quote = value[0]
+
+    if opening_quote in quote_pairs:
+        expected_closing = quote_pairs[
+            opening_quote
+        ]
+
+        if not value.endswith(
+            expected_closing
+        ):
+            return None
+
+        value = value[
+            1:-len(expected_closing)
+        ].strip()
+
+    elif any(
+        quote in value
+        for quote in (
+            '"',
+            "“",
+            "”",
+            "«",
+            "»",
+        )
+    ):
+        return None
+
+    return value or None
+
+
+def _is_safe_file_search_query(
+    value: str,
+) -> bool:
+    if (
+        not value
+        or len(value) > MAX_FILE_SEARCH_QUERY_LENGTH
+        or value in {".", ".."}
+    ):
+        return False
+
+    if any(
+        ord(character) < 32
+        for character in value
+    ):
+        return False
+
+    if any(
+        character in INVALID_SUBDIRECTORY_CHARACTERS
+        for character in value
+    ):
+        return False
+
+    if not any(
+        character.isalnum()
+        for character in value
+    ):
+        return False
+
+    return True
+
+
+def _requested_file_search_query(
+    message: str,
+) -> str | None:
+    action_matches = list(
+        FILE_SEARCH_ACTION_PATTERN.finditer(
+            message
+        )
+    )
+
+    if len(action_matches) != 1:
+        return None
+
+    candidate = message[
+        action_matches[0].end():
+    ]
+
+    candidate = _strip_file_search_suffix(
+        candidate
+    )
+
+    candidate = FILE_SEARCH_DETERMINER_PATTERN.sub(
+        "",
+        candidate,
+        count=1,
+    ).strip()
+
+    candidate = FILE_SEARCH_OBJECT_PATTERN.sub(
+        "",
+        candidate,
+        count=1,
+    ).strip()
+
+    candidate = FILE_SEARCH_NAMING_PATTERN.sub(
+        "",
+        candidate,
+        count=1,
+    ).strip()
+
+    query = _unwrap_file_search_quotes(
+        candidate
+    )
+
+    if (
+        query is None
+        or not _is_safe_file_search_query(query)
+    ):
+        return None
+
+    return query
+
+
+def has_file_search_intent(
+    message: str,
+) -> bool:
+    normalized = _normalize_text(message)
+
+    if _contains_any(
+        normalized,
+        FILE_SEARCH_GUIDANCE_MARKERS,
+    ):
+        return False
+
+    has_search_action = any(
+        _contains_phrase(
+            normalized,
+            marker,
+        )
+        for marker in FILE_SEARCH_ACTION_MARKERS
+    )
+
+    if not has_search_action:
+        return False
+
+    has_desktop_target = any(
+        _contains_phrase(
+            normalized,
+            marker,
+        )
+        for marker in DESKTOP_ROOT_MARKERS
+    )
+
+    has_file_target = any(
+        _contains_phrase(
+            normalized,
+            marker,
+        )
+        for marker in FILE_SEARCH_OBJECT_MARKERS
+    )
+
+    return (
+        has_desktop_target
+        or has_file_target
+    )
+
+
+def requested_file_search_arguments(
+    message: str,
+) -> dict[str, str] | None:
+    if not has_file_search_intent(message):
+        return None
+
+    query = _requested_file_search_query(
+        message
+    )
+
+    if query is None:
+        return None
+
+    return {
+        "root_id": "desktop",
+        "query": query,
+    }
+
+
+def requests_file_search(
+    message: str,
+) -> bool:
+    return (
+        requested_file_search_arguments(message)
+        is not None
+    )
+
 def requests_application_status(
     message: str,
 ) -> bool:
@@ -1004,6 +1328,9 @@ def _select_requested_tool(
 
     if requests_system_gpu(message):
         return (SYSTEM_GPU_TOOL_NAME,)
+
+    if requests_file_search(message):
+        return (FILE_SEARCH_TOOL_NAME,)
 
     if requests_file_list_directory(message):
         return (FILE_LIST_DIRECTORY_TOOL_NAME,)

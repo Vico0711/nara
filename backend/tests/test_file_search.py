@@ -10,7 +10,7 @@ import pytest
 
 from app.config import AuthorizedFileRoot
 from app.tools import (
-    file_list_directory,
+    file_paths,
     file_search,
 )
 from app.tools.builtin import (
@@ -27,7 +27,7 @@ def configure_root(
     root_path,
 ) -> None:
     monkeypatch.setattr(
-        file_list_directory,
+        file_paths,
         "AUTHORIZED_FILE_ROOTS",
         (
             AuthorizedFileRoot(

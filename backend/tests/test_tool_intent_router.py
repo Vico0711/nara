@@ -5,6 +5,7 @@ from app.tool_intent_router import (
     APPLICATION_STATUS_TOOL_NAME,
     FILE_LIST_DIRECTORY_TOOL_NAME,
     FILE_SEARCH_TOOL_NAME,
+    FILE_METADATA_TOOL_NAME,
     SYSTEM_DIAGNOSTICS_TOOL_NAME,
     SYSTEM_GPU_TOOL_NAME,
     SYSTEM_PROCESSES_TOOL_NAME,
@@ -13,9 +14,11 @@ from app.tool_intent_router import (
     SYSTEM_STATUS_TOOL_NAME,
     has_file_list_intent,
     has_file_search_intent,
+    has_file_metadata_intent,
     requested_file_search_arguments,
     requested_application_id,
     requested_file_list_arguments,
+    requested_file_metadata_arguments,
     select_tool_names,
 )
 
@@ -1007,3 +1010,248 @@ def test_rejects_path_as_file_search_query(
     assert select_tool_names(
         build_messages(message)
     ) == ()
+
+def test_selects_nested_file_metadata() -> None:
+    message = (
+        "Consulta los metadatos de "
+        "nara/README.md."
+    )
+
+    selected = select_tool_names(
+        build_messages(message)
+    )
+
+    assert selected == (
+        FILE_METADATA_TOOL_NAME,
+    )
+
+    assert requested_file_metadata_arguments(
+        message
+    ) == {
+        "root_id": "desktop",
+        "relative_path": "nara/README.md",
+    }
+
+
+def test_selects_file_information() -> None:
+    message = (
+        "Muéstrame la información del archivo "
+        "Currículum Vitae.pdf."
+    )
+
+    assert select_tool_names(
+        build_messages(message)
+    ) == (
+        FILE_METADATA_TOOL_NAME,
+    )
+
+    assert requested_file_metadata_arguments(
+        message
+    ) == {
+        "root_id": "desktop",
+        "relative_path": (
+            "Currículum Vitae.pdf"
+        ),
+    }
+
+
+def test_selects_file_size_question() -> None:
+    message = (
+        "¿Cuánto pesa nara/package.json?"
+    )
+
+    assert select_tool_names(
+        build_messages(message)
+    ) == (
+        FILE_METADATA_TOOL_NAME,
+    )
+
+    assert requested_file_metadata_arguments(
+        message
+    ) == {
+        "root_id": "desktop",
+        "relative_path": "nara/package.json",
+    }
+
+
+def test_selects_file_modified_date() -> None:
+    message = (
+        "¿Cuándo fue modificado "
+        "nara/src/App.tsx?"
+    )
+
+    assert select_tool_names(
+        build_messages(message)
+    ) == (
+        FILE_METADATA_TOOL_NAME,
+    )
+
+    assert requested_file_metadata_arguments(
+        message
+    ) == {
+        "root_id": "desktop",
+        "relative_path": "nara/src/App.tsx",
+    }
+
+
+def test_normalizes_metadata_windows_path(
+) -> None:
+    message = (
+        "Consulta los metadatos de "
+        r"nara\src\App.tsx."
+    )
+
+    assert requested_file_metadata_arguments(
+        message
+    ) == {
+        "root_id": "desktop",
+        "relative_path": "nara/src/App.tsx",
+    }
+
+
+def test_selects_authorized_root_metadata(
+) -> None:
+    message = (
+        "Consulta los metadatos de mi Escritorio."
+    )
+
+    assert select_tool_names(
+        build_messages(message)
+    ) == (
+        FILE_METADATA_TOOL_NAME,
+    )
+
+    assert requested_file_metadata_arguments(
+        message
+    ) == {
+        "root_id": "desktop",
+        "relative_path": ".",
+    }
+
+
+def test_metadata_has_priority_over_listing(
+) -> None:
+    message = (
+        "Muéstrame la información de la "
+        "carpeta nara."
+    )
+
+    assert select_tool_names(
+        build_messages(message)
+    ) == (
+        FILE_METADATA_TOOL_NAME,
+    )
+
+    assert requested_file_metadata_arguments(
+        message
+    ) == {
+        "root_id": "desktop",
+        "relative_path": "nara",
+    }
+
+
+def test_ignores_metadata_guidance() -> None:
+    message = (
+        "Explícame cómo consultar los "
+        "metadatos de un archivo."
+    )
+
+    assert has_file_metadata_intent(
+        message
+    ) is False
+
+    assert select_tool_names(
+        build_messages(message)
+    ) == ()
+
+
+def test_rejects_absolute_metadata_path(
+) -> None:
+    message = (
+        "Consulta los metadatos de "
+        r"C:\Windows\System32."
+    )
+
+    assert has_file_metadata_intent(
+        message
+    ) is True
+
+    assert requested_file_metadata_arguments(
+        message
+    ) is None
+
+    assert select_tool_names(
+        build_messages(message)
+    ) == ()
+
+
+def test_rejects_metadata_parent_escape(
+) -> None:
+    message = (
+        "Consulta los metadatos de "
+        "../Documents/informe.txt."
+    )
+
+    assert has_file_metadata_intent(
+        message
+    ) is True
+
+    assert requested_file_metadata_arguments(
+        message
+    ) is None
+
+    assert select_tool_names(
+        build_messages(message)
+    ) == ()
+
+
+def test_rejects_multiple_metadata_targets(
+) -> None:
+    message = (
+        "Consulta los metadatos de "
+        "informe.txt y notas.txt."
+    )
+
+    assert has_file_metadata_intent(
+        message
+    ) is True
+
+    assert requested_file_metadata_arguments(
+        message
+    ) is None
+
+    assert select_tool_names(
+        build_messages(message)
+    ) == ()
+
+def test_metadata_request_is_not_directory_listing(
+) -> None:
+    message = (
+        "NARA, muestra los metadatos de la "
+        "carpeta nara/src."
+    )
+
+    assert has_file_metadata_intent(
+        message
+    ) is True
+
+    assert requested_file_metadata_arguments(
+        message
+    ) == {
+        "root_id": "desktop",
+        "relative_path": "nara/src",
+    }
+
+    assert has_file_list_intent(
+        message
+    ) is False
+
+    assert requested_file_list_arguments(
+        message
+    ) is None
+
+    assert select_tool_names(
+        build_messages(message)
+    ) == (
+        FILE_METADATA_TOOL_NAME,
+    )

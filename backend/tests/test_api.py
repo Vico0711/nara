@@ -28,6 +28,7 @@ AVAILABLE_READ_ONLY_TOOLS = (
     "applications.inspect_status",
     "files.list_directory",
     "files.search",
+    "files.inspect_metadata",
 )
 
 AVAILABLE_CONFIRMATION_TOOLS = (
@@ -132,6 +133,10 @@ def test_supervisor_prepares_available_read_only_tool(
         "files.search": {
             "root_id": "desktop",
             "query": "informe",
+        },
+        "files.inspect_metadata": {
+            "root_id": "desktop",
+            "relative_path": ".",
         },
     }
 

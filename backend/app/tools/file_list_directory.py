@@ -1,202 +1,16 @@
 import asyncio
-import re
+
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from ..config import (
-    AUTHORIZED_FILE_ROOTS,
-    AuthorizedFileRoot,
+from .file_paths import (
+    resolve_authorized_directory,
 )
 from .runtime import VerificationResult
 
 
-MAX_RELATIVE_PATH_LENGTH = 512
 MAX_DIRECTORY_ENTRIES = 200
-
-WINDOWS_DRIVE_PATTERN = re.compile(
-    r"^[A-Za-z]:"
-)
-
-INVALID_WINDOWS_PATH_CHARACTERS = {
-    "<",
-    ">",
-    ":",
-    '"',
-    "|",
-    "?",
-    "*",
-}
-
-
-def _authorized_roots_by_id(
-) -> dict[str, AuthorizedFileRoot]:
-    return {
-        root.root_id: root
-        for root in AUTHORIZED_FILE_ROOTS
-    }
-
-
-def _get_authorized_root(
-    root_id: str,
-) -> AuthorizedFileRoot:
-    root = _authorized_roots_by_id().get(
-        root_id
-    )
-
-    if root is None:
-        raise ValueError(
-            "La raíz solicitada no está autorizada."
-        )
-
-    return root
-
-
-def _normalize_relative_path(
-    value: str,
-) -> str:
-    if not isinstance(value, str):
-        raise ValueError(
-            "relative_path debe ser una cadena."
-        )
-
-    candidate = value.strip()
-
-    if not candidate:
-        return "."
-
-    if len(candidate) > MAX_RELATIVE_PATH_LENGTH:
-        raise ValueError(
-            "La ruta relativa supera la longitud permitida."
-        )
-
-    if any(
-        ord(character) < 32
-        for character in candidate
-    ):
-        raise ValueError(
-            "La ruta contiene caracteres de control."
-        )
-
-    candidate = candidate.replace("\\", "/")
-
-    if (
-        candidate.startswith("/")
-        or WINDOWS_DRIVE_PATTERN.match(candidate)
-    ):
-        raise PermissionError(
-            "Solo se permiten rutas relativas dentro "
-            "de la raíz autorizada."
-        )
-
-    if any(
-        character in INVALID_WINDOWS_PATH_CHARACTERS
-        for character in candidate
-    ):
-        raise ValueError(
-            "La ruta contiene caracteres no permitidos."
-        )
-
-    path = PurePosixPath(candidate)
-
-    if any(
-        part == ".."
-        for part in path.parts
-    ):
-        raise PermissionError(
-            "La ruta intenta salir de la raíz autorizada."
-        )
-
-    normalized_parts = [
-        part
-        for part in path.parts
-        if part not in {"", "."}
-    ]
-
-    if not normalized_parts:
-        return "."
-
-    return "/".join(normalized_parts)
-
-
-def _resolve_authorized_directory(
-    arguments: dict[str, Any],
-) -> tuple[
-    AuthorizedFileRoot,
-    str,
-    Path,
-]:
-    if set(arguments) != {
-        "root_id",
-        "relative_path",
-    }:
-        raise ValueError(
-            "La herramienta requiere únicamente root_id "
-            "y relative_path."
-        )
-
-    root_id = arguments.get("root_id")
-    relative_path = arguments.get(
-        "relative_path"
-    )
-
-    if not isinstance(root_id, str):
-        raise ValueError(
-            "root_id debe ser una cadena."
-        )
-
-    root = _get_authorized_root(root_id)
-    normalized_path = _normalize_relative_path(
-        relative_path
-    )
-
-    try:
-        root_path = root.path.resolve(strict=True)
-    except OSError as error:
-        raise RuntimeError(
-            "La raíz autorizada no está disponible."
-        ) from error
-
-    if not root_path.is_dir():
-        raise NotADirectoryError(
-            "La raíz autorizada no es una carpeta."
-        )
-
-    relative_parts = (
-        ()
-        if normalized_path == "."
-        else tuple(normalized_path.split("/"))
-    )
-
-    try:
-        resolved_path = root_path.joinpath(
-            *relative_parts
-        ).resolve(strict=True)
-    except FileNotFoundError as error:
-        raise FileNotFoundError(
-            "La carpeta solicitada no existe."
-        ) from error
-    except OSError as error:
-        raise RuntimeError(
-            "No fue posible resolver la carpeta solicitada."
-        ) from error
-
-    if (
-        resolved_path != root_path
-        and root_path not in resolved_path.parents
-    ):
-        raise PermissionError(
-            "La ruta resuelta está fuera de la raíz "
-            "autorizada."
-        )
-
-    if not resolved_path.is_dir():
-        raise NotADirectoryError(
-            "La ruta solicitada no corresponde a una "
-            "carpeta."
-        )
-
-    return root, normalized_path, resolved_path
 
 
 def _entry_kind(path: Path) -> str:
@@ -240,7 +54,7 @@ def _collect_directory_listing(
     arguments: dict[str, Any],
 ) -> dict[str, Any]:
     root, relative_path, directory = (
-        _resolve_authorized_directory(arguments)
+        resolve_authorized_directory(arguments)
     )
 
     try:

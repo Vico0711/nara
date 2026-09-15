@@ -25,9 +25,11 @@ from .config import AUTHORIZED_APPLICATIONS
 
 from .tool_intent_router import (
     has_file_list_intent,
+    has_file_metadata_intent,
     has_file_search_intent,
     requested_application_id,
     requested_file_list_arguments,
+    requested_file_metadata_arguments,
     requested_file_search_arguments,
     select_tool_names,
 )
@@ -57,6 +59,10 @@ FILE_LIST_DIRECTORY_TOOL_NAME = (
     "files.list_directory"
 )
 FILE_SEARCH_TOOL_NAME = "files.search"
+
+FILE_METADATA_TOOL_NAME = (
+    "files.inspect_metadata"
+)
 
 DIAGNOSTIC_CHECK_NAMES = {
     "status": "Componentes básicos",
@@ -1700,6 +1706,129 @@ def _build_file_search_reply(
 
     return "\n".join(lines)
 
+def _format_file_timestamp(
+    value: Any,
+) -> str:
+    if not isinstance(value, str):
+        return "fecha no disponible"
+
+    try:
+        parsed = datetime.fromisoformat(
+            value.replace(
+                "Z",
+                "+00:00",
+            )
+        )
+    except ValueError:
+        return "fecha no disponible"
+
+    if parsed.tzinfo is None:
+        return "fecha no disponible"
+
+    utc_value = parsed.astimezone(
+        timezone.utc
+    )
+
+    return utc_value.strftime(
+        "%d/%m/%Y a las %H:%M:%S UTC"
+    )
+
+
+def _build_file_metadata_reply(
+    data: dict[str, Any],
+) -> str:
+    root_display_name = str(
+        data.get("root_display_name")
+        or "carpeta autorizada"
+    )
+    relative_path = data.get(
+        "relative_path",
+        ".",
+    )
+    name = str(
+        data.get("name")
+        or "Elemento sin nombre"
+    )
+    kind = data.get("kind")
+
+    kind_labels = {
+        "file": "Archivo",
+        "directory": "Carpeta",
+        "symlink": "Enlace",
+        "other": "Elemento",
+    }
+
+    kind_label = kind_labels.get(
+        kind,
+        "Elemento",
+    )
+
+    if (
+        isinstance(relative_path, str)
+        and relative_path
+        and relative_path != "."
+    ):
+        heading = (
+            f"Metadatos de «{relative_path}»:"
+        )
+        location_line = (
+            "• Ubicación relativa: "
+            f"{relative_path}"
+        )
+    else:
+        heading = (
+            f"Metadatos del {root_display_name}:"
+        )
+        location_line = (
+            "• Ubicación: raíz del "
+            f"{root_display_name}"
+        )
+
+    lines = [
+        heading,
+        "",
+        f"• Nombre: {name}",
+        f"• Tipo: {kind_label}",
+        location_line,
+    ]
+
+    if kind == "file":
+        lines.append(
+            "• Tamaño: "
+            f"{_format_file_size(data.get('size_bytes'))}"
+        )
+
+        extension = data.get("extension")
+
+        if (
+            isinstance(extension, str)
+            and extension
+        ):
+            extension_label = extension
+        else:
+            extension_label = "Sin extensión"
+
+        lines.append(
+            f"• Extensión: {extension_label}"
+        )
+
+    lines.append(
+        "• Última modificación: "
+        f"{_format_file_timestamp(data.get('modified_at'))}"
+    )
+
+    lines.extend(
+        [
+            "",
+            (
+                "La consulta fue de solo lectura: no abrió "
+                "ni leyó el contenido del archivo o carpeta."
+            ),
+        ]
+    )
+
+    return "\n".join(lines)
+
 class ConversationOrchestrator:
     async def chat(
         self,
@@ -1735,6 +1864,17 @@ class ConversationOrchestrator:
             )
         )
 
+        file_metadata_intent = (
+            has_file_metadata_intent(
+                latest_message.content
+            )
+        )
+        safe_file_metadata_arguments = (
+            requested_file_metadata_arguments(
+                latest_message.content
+            )
+        )
+
         selected_tool_names = select_tool_names(messages)
 
         selected_tools = _available_ollama_tools(
@@ -1745,6 +1885,21 @@ class ConversationOrchestrator:
             conversation,
             tools=selected_tools or None,
         )
+
+        if (
+            file_metadata_intent
+            and safe_file_metadata_arguments is None
+        ):
+            return ChatResponse(
+                reply=(
+                    "No ejecuté la consulta de metadatos "
+                    "porque no pude identificar una única "
+                    "ruta relativa segura dentro del "
+                    "Escritorio."
+                ),
+                model=first_turn.model,
+                duration_ms=first_turn.duration_ms,
+            )
 
         if (
             file_search_intent
@@ -1917,6 +2072,31 @@ class ConversationOrchestrator:
                 expected_search_arguments
             )
 
+        if call.name == FILE_METADATA_TOOL_NAME:
+            expected_metadata_arguments = (
+                requested_file_metadata_arguments(
+                    latest_message.content
+                )
+            )
+
+            if expected_metadata_arguments is None:
+                return ChatResponse(
+                    reply=(
+                        "No ejecuté la consulta de "
+                        "metadatos porque no pude "
+                        "identificar de forma segura "
+                        "la ruta solicitada."
+                    ),
+                    model=first_turn.model,
+                    duration_ms=first_turn.duration_ms,
+                )
+
+            # La ruta procede del router determinista,
+            # no de los argumentos propuestos por Ollama.
+            proposal_arguments = (
+                expected_metadata_arguments
+            )
+
         try:
             proposal = ToolCallProposal(
                 tool_name=call.name,
@@ -2082,6 +2262,19 @@ class ConversationOrchestrator:
         if result.tool_name == FILE_SEARCH_TOOL_NAME:
             return ChatResponse(
                 reply=_build_file_search_reply(
+                    result.data
+                ),
+                model=first_turn.model,
+                duration_ms=first_turn.duration_ms,
+                tool_activity=activity,
+            )
+
+        if (
+            result.tool_name
+            == FILE_METADATA_TOOL_NAME
+        ):
+            return ChatResponse(
+                reply=_build_file_metadata_reply(
                     result.data
                 ),
                 model=first_turn.model,

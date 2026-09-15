@@ -35,6 +35,9 @@ FILE_LIST_DIRECTORY_TOOL_NAME = (
     "files.list_directory"
 )
 FILE_SEARCH_TOOL_NAME = "files.search"
+FILE_METADATA_TOOL_NAME = (
+    "files.inspect_metadata"
+)
 
 class FakeOllamaClient:
     def __init__(
@@ -584,6 +587,70 @@ def build_file_search_tool_result(
                 summary=(
                     "La búsqueda en la carpeta "
                     "autorizada fue verificada."
+                ),
+                evidence={"verified": True},
+            )
+            if successful
+            else None
+        ),
+        started_at=now,
+        completed_at=now,
+    )
+
+def build_file_metadata_tool_result(
+    status: ToolRunStatus = ToolRunStatus.SUCCESS,
+) -> ToolRunResult:
+    now = datetime.now(timezone.utc)
+    successful = status == ToolRunStatus.SUCCESS
+
+    modified_at = datetime(
+        2026,
+        9,
+        15,
+        1,
+        45,
+        30,
+        tzinfo=timezone.utc,
+    )
+
+    return ToolRunResult(
+        request_id=uuid4(),
+        tool_name=FILE_METADATA_TOOL_NAME,
+        status=status,
+        summary=(
+            "Los metadatos fueron consultados "
+            "correctamente."
+            if successful
+            else (
+                "Los metadatos no pudieron "
+                "consultarse."
+            )
+        ),
+        data=(
+            {
+                "captured_at": now.isoformat(),
+                "root_id": "desktop",
+                "root_display_name": "Escritorio",
+                "relative_path": (
+                    "nara/README.md"
+                ),
+                "name": "README.md",
+                "kind": "file",
+                "size_bytes": 2048,
+                "extension": ".md",
+                "modified_at": (
+                    modified_at.isoformat()
+                ),
+            }
+            if successful
+            else None
+        ),
+        verification=(
+            VerificationResult(
+                passed=True,
+                summary=(
+                    "Los metadatos de la ruta "
+                    "autorizada fueron verificados."
                 ),
                 evidence={"verified": True},
             )
@@ -2504,6 +2571,241 @@ def test_does_not_return_failed_file_search(
         in response.reply
     )
     assert "Informe final.pdf" not in response.reply
+
+    assert response.tool_activity is not None
+    assert response.tool_activity.status == "failure"
+    assert len(fake_runtime.proposals) == 1
+    assert len(fake_ollama.calls) == 1
+
+def test_returns_deterministic_file_metadata(
+    monkeypatch,
+) -> None:
+    tool_call = OllamaToolCall(
+        name=FILE_METADATA_TOOL_NAME,
+        arguments={
+            "root_id": "desktop",
+            "relative_path": "otro.txt",
+        },
+    )
+    fake_ollama = FakeOllamaClient(
+        [
+            build_turn(
+                content="",
+                duration_ms=5,
+                tool_calls=(tool_call,),
+            )
+        ]
+    )
+    fake_runtime = FakeToolRuntime(
+        build_file_metadata_tool_result()
+    )
+
+    monkeypatch.setattr(
+        orchestrator_module,
+        "ollama_client",
+        fake_ollama,
+    )
+    monkeypatch.setattr(
+        orchestrator_module,
+        "tool_runtime",
+        fake_runtime,
+    )
+
+    response = asyncio.run(
+        ConversationOrchestrator().chat(
+            build_message(
+                "Consulta los metadatos de "
+                "nara/README.md."
+            )
+        )
+    )
+
+    assert response.reply == (
+        "Metadatos de «nara/README.md»:\n\n"
+        "• Nombre: README.md\n"
+        "• Tipo: Archivo\n"
+        "• Ubicación relativa: nara/README.md\n"
+        "• Tamaño: 2,0 KiB\n"
+        "• Extensión: .md\n"
+        "• Última modificación: "
+        "15/09/2026 a las 01:45:30 UTC\n\n"
+        "La consulta fue de solo lectura: no abrió "
+        "ni leyó el contenido del archivo o carpeta."
+    )
+
+    assert response.tool_activity is not None
+    assert response.tool_activity.status == "success"
+    assert response.tool_activity.verified is True
+
+    assert len(fake_runtime.proposals) == 1
+    assert fake_runtime.proposals[0].arguments == {
+        "root_id": "desktop",
+        "relative_path": "nara/README.md",
+    }
+
+    # Los metadatos no regresan a Ollama.
+    assert len(fake_ollama.calls) == 1
+
+
+def test_file_metadata_reports_directory(
+) -> None:
+    result = build_file_metadata_tool_result()
+
+    assert result.data is not None
+
+    result.data["relative_path"] = "nara/src"
+    result.data["name"] = "src"
+    result.data["kind"] = "directory"
+    result.data["size_bytes"] = None
+    result.data["extension"] = None
+
+    reply = (
+        orchestrator_module
+        ._build_file_metadata_reply(
+            result.data
+        )
+    )
+
+    assert "Metadatos de «nara/src»" in reply
+    assert "• Nombre: src" in reply
+    assert "• Tipo: Carpeta" in reply
+    assert "• Tamaño:" not in reply
+    assert "• Extensión:" not in reply
+    assert "no abrió ni leyó el contenido" in reply
+
+
+def test_file_metadata_reports_authorized_root(
+) -> None:
+    result = build_file_metadata_tool_result()
+
+    assert result.data is not None
+
+    result.data["relative_path"] = "."
+    result.data["name"] = "Desktop"
+    result.data["kind"] = "directory"
+    result.data["size_bytes"] = None
+    result.data["extension"] = None
+
+    reply = (
+        orchestrator_module
+        ._build_file_metadata_reply(
+            result.data
+        )
+    )
+
+    assert reply.startswith(
+        "Metadatos del Escritorio:"
+    )
+    assert (
+        "• Ubicación: raíz del Escritorio"
+        in reply
+    )
+    assert "• Tipo: Carpeta" in reply
+
+
+def test_rejects_file_metadata_without_safe_path(
+    monkeypatch,
+) -> None:
+    fake_ollama = FakeOllamaClient(
+        [
+            build_turn(
+                content=(
+                    "Consulté un archivo fuera "
+                    "del Escritorio."
+                ),
+                duration_ms=5,
+            )
+        ]
+    )
+    fake_runtime = FakeToolRuntime()
+
+    monkeypatch.setattr(
+        orchestrator_module,
+        "ollama_client",
+        fake_ollama,
+    )
+    monkeypatch.setattr(
+        orchestrator_module,
+        "tool_runtime",
+        fake_runtime,
+    )
+
+    response = asyncio.run(
+        ConversationOrchestrator().chat(
+            build_message(
+                "Consulta los metadatos de "
+                r"..\Documents\privado.txt."
+            )
+        )
+    )
+
+    assert response.reply == (
+        "No ejecuté la consulta de metadatos "
+        "porque no pude identificar una única "
+        "ruta relativa segura dentro del "
+        "Escritorio."
+    )
+
+    assert "fuera del Escritorio" not in (
+        response.reply
+    )
+    assert response.tool_activity is None
+    assert fake_runtime.proposals == []
+    assert len(fake_ollama.calls) == 1
+
+
+def test_does_not_return_failed_file_metadata(
+    monkeypatch,
+) -> None:
+    tool_call = OllamaToolCall(
+        name=FILE_METADATA_TOOL_NAME,
+        arguments={
+            "root_id": "desktop",
+            "relative_path": (
+                "nara/README.md"
+            ),
+        },
+    )
+    fake_ollama = FakeOllamaClient(
+        [
+            build_turn(
+                content="",
+                duration_ms=5,
+                tool_calls=(tool_call,),
+            )
+        ]
+    )
+    fake_runtime = FakeToolRuntime(
+        build_file_metadata_tool_result(
+            ToolRunStatus.FAILURE
+        )
+    )
+
+    monkeypatch.setattr(
+        orchestrator_module,
+        "ollama_client",
+        fake_ollama,
+    )
+    monkeypatch.setattr(
+        orchestrator_module,
+        "tool_runtime",
+        fake_runtime,
+    )
+
+    response = asyncio.run(
+        ConversationOrchestrator().chat(
+            build_message(
+                "Consulta los metadatos de "
+                "nara/README.md."
+            )
+        )
+    )
+
+    assert (
+        "No pude completar la consulta solicitada."
+        in response.reply
+    )
+    assert "README.md" not in response.reply
 
     assert response.tool_activity is not None
     assert response.tool_activity.status == "failure"

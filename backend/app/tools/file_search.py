@@ -6,8 +6,9 @@ from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from .file_list_directory import (
-    _resolve_authorized_directory,
+from .file_paths import (
+    is_within_root,
+    resolve_authorized_directory,
 )
 from .runtime import VerificationResult
 
@@ -134,16 +135,6 @@ def _entry_kind(
     return "other"
 
 
-def _is_within_root(
-    root_path: Path,
-    candidate: Path,
-) -> bool:
-    return (
-        candidate == root_path
-        or root_path in candidate.parents
-    )
-
-
 def _build_search_result(
     root_path: Path,
     path: Path,
@@ -186,7 +177,7 @@ def _collect_file_search(
     )
 
     root, _, root_path = (
-        _resolve_authorized_directory(
+        resolve_authorized_directory(
             {
                 "root_id": root_id,
                 "relative_path": ".",
@@ -288,7 +279,7 @@ def _collect_file_search(
                 access_error_count += 1
                 continue
 
-            if not _is_within_root(
+            if not is_within_root(
                 root_path,
                 resolved_child,
             ):

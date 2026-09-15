@@ -5,6 +5,9 @@ from collections.abc import Sequence
 
 from .schemas import ConversationMessage
 
+from .tools.file_paths import (
+    normalize_relative_path,
+)
 
 SYSTEM_STATUS_TOOL_NAME = "system.inspect_status"
 SYSTEM_RESOURCES_TOOL_NAME = "system.inspect_resources"
@@ -30,6 +33,10 @@ FILE_LIST_DIRECTORY_TOOL_NAME = (
 )
 
 FILE_SEARCH_TOOL_NAME = "files.search"
+
+FILE_METADATA_TOOL_NAME = (
+    "files.inspect_metadata"
+)
 
 SYSTEM_TARGET_MARKERS = (
     "tu estado",
@@ -443,6 +450,86 @@ FILE_SEARCH_NAMING_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
+FILE_METADATA_CONTEXT_MARKERS = (
+    "metadatos",
+    "informacion del archivo",
+    "informacion de la carpeta",
+    "detalles del archivo",
+    "detalles de la carpeta",
+    "cuanto pesa",
+    "tamano de",
+    "peso de",
+    "cuando fue modificado",
+    "cuando fue modificada",
+    "fecha de modificacion",
+    "ultima modificacion",
+)
+
+
+FILE_METADATA_DIRECT_QUESTION_MARKERS = (
+    "cuanto pesa",
+    "cuando fue modificado",
+    "cuando fue modificada",
+    "fecha de modificacion",
+    "ultima modificacion",
+)
+
+
+FILE_METADATA_GUIDANCE_MARKERS = (
+    "que son los metadatos",
+    "como ver los metadatos",
+    "como consultar los metadatos",
+    "explicame los metadatos",
+    "que significa metadatos",
+)
+
+
+FILE_METADATA_EXPLICIT_TARGET_PATTERN = re.compile(
+    (
+        r"\b(?:"
+        r"metadatos|informaci[oó]n|detalles"
+        r")\s+(?:de|del|de\s+la)\s+"
+        r"(?:(?:(?:el|la|un|una|mi)\s+)?"
+        r"(?:archivo|carpeta)\s+)?"
+    ),
+    re.IGNORECASE,
+)
+
+
+FILE_METADATA_SIZE_TARGET_PATTERN = re.compile(
+    (
+        r"\b(?:"
+        r"cu[aá]nto\s+pesa|"
+        r"tama[nñ]o\s+(?:de|del|de\s+la)|"
+        r"peso\s+(?:de|del|de\s+la)"
+        r")\s+"
+    ),
+    re.IGNORECASE,
+)
+
+
+FILE_METADATA_DATE_TARGET_PATTERN = re.compile(
+    (
+        r"\b(?:"
+        r"cu[aá]ndo\s+fue\s+modificad[oa]|"
+        r"fecha\s+de\s+modificaci[oó]n\s+"
+        r"(?:de|del|de\s+la)|"
+        r"[uú]ltima\s+modificaci[oó]n\s+"
+        r"(?:de|del|de\s+la)"
+        r")\s+"
+    ),
+    re.IGNORECASE,
+)
+
+
+FILE_METADATA_OBJECT_PREFIX_PATTERN = re.compile(
+    (
+        r"^(?:(?:el|la|un|una|mi)\s+)?"
+        r"(?:archivo|carpeta)(?:\s+|$)"
+    ),
+    re.IGNORECASE,
+)
+
 FILE_LIST_DIRECT_ACTION_MARKERS = (
     "lista",
     "listar",
@@ -849,6 +936,11 @@ def has_file_list_intent(
 ) -> bool:
     normalized = _normalize_text(message)
 
+    # Una solicitud explícita de metadatos no debe
+    # interpretarse también como listado de carpeta.
+    if has_file_metadata_intent(message):
+        return False
+
     if _contains_any(
         normalized,
         FILE_LIST_GUIDANCE_MARKERS,
@@ -862,6 +954,7 @@ def has_file_list_intent(
         _contains_phrase(normalized, marker)
         for marker in DESKTOP_ROOT_MARKERS
     )
+
     has_subdirectory_reference = (
         FILE_SUBDIRECTORY_PREFIX_PATTERN.search(
             message
@@ -878,6 +971,11 @@ def requested_file_list_arguments(
     message: str,
 ) -> dict[str, str] | None:
     normalized = _normalize_text(message)
+
+    # Evita que una consulta de metadatos active
+    # las restricciones de files.list_directory.
+    if has_file_metadata_intent(message):
+        return None
 
     if _contains_any(
         normalized,
@@ -897,14 +995,19 @@ def requested_file_list_arguments(
 
     if has_subdirectory_reference:
         relative_path = (
-            _requested_direct_subdirectory(message)
+            _requested_direct_subdirectory(
+                message
+            )
         )
 
         if relative_path is None:
             return None
     else:
         has_desktop_target = any(
-            _contains_phrase(normalized, marker)
+            _contains_phrase(
+                normalized,
+                marker,
+            )
             for marker in DESKTOP_ROOT_MARKERS
         )
 
@@ -1157,6 +1260,147 @@ def requests_file_search(
         is not None
     )
 
+def _requested_file_metadata_path(
+    message: str,
+) -> str | None:
+    target_matches = []
+
+    for pattern in (
+        FILE_METADATA_EXPLICIT_TARGET_PATTERN,
+        FILE_METADATA_SIZE_TARGET_PATTERN,
+        FILE_METADATA_DATE_TARGET_PATTERN,
+    ):
+        target_matches.extend(
+            pattern.finditer(message)
+        )
+
+    if len(target_matches) != 1:
+        return None
+
+    target_match = target_matches[0]
+
+    candidate = message[
+        target_match.end():
+    ]
+
+    candidate = _strip_file_search_suffix(
+        candidate
+    )
+
+    candidate = (
+        FILE_METADATA_OBJECT_PREFIX_PATTERN.sub(
+            "",
+            candidate,
+            count=1,
+        ).strip()
+    )
+
+    candidate = _unwrap_file_search_quotes(
+        candidate
+    )
+
+    if candidate is None:
+        return None
+
+    normalized_candidate = _normalize_text(
+        candidate
+    )
+
+    if normalized_candidate in {
+        "escritorio",
+        "mi escritorio",
+        "el escritorio",
+    }:
+        return "."
+
+    if normalized_candidate in {
+        "archivo",
+        "carpeta",
+        "documento",
+    }:
+        return None
+
+    if (
+        " y " in normalized_candidate
+        or " o " in normalized_candidate
+    ):
+        return None
+
+    try:
+        normalized_path = (
+            normalize_relative_path(candidate)
+        )
+    except (
+        ValueError,
+        PermissionError,
+    ):
+        return None
+
+    return normalized_path
+
+
+def has_file_metadata_intent(
+    message: str,
+) -> bool:
+    normalized = _normalize_text(message)
+
+    if _contains_any(
+        normalized,
+        FILE_METADATA_GUIDANCE_MARKERS,
+    ):
+        return False
+
+    has_metadata_context = _contains_any(
+        normalized,
+        FILE_METADATA_CONTEXT_MARKERS,
+    )
+
+    if not has_metadata_context:
+        return False
+
+    has_request = (
+        _contains_any(
+            normalized,
+            REQUEST_MARKERS,
+        )
+        or _contains_any(
+            normalized,
+            FILE_METADATA_DIRECT_QUESTION_MARKERS,
+        )
+    )
+
+    return has_request
+
+
+def requested_file_metadata_arguments(
+    message: str,
+) -> dict[str, str] | None:
+    if not has_file_metadata_intent(message):
+        return None
+
+    relative_path = (
+        _requested_file_metadata_path(
+            message
+        )
+    )
+
+    if relative_path is None:
+        return None
+
+    return {
+        "root_id": "desktop",
+        "relative_path": relative_path,
+    }
+
+
+def requests_file_metadata(
+    message: str,
+) -> bool:
+    return (
+        requested_file_metadata_arguments(message)
+        is not None
+    )
+
 def requests_application_status(
     message: str,
 ) -> bool:
@@ -1328,6 +1572,9 @@ def _select_requested_tool(
 
     if requests_system_gpu(message):
         return (SYSTEM_GPU_TOOL_NAME,)
+
+    if requests_file_metadata(message):
+        return (FILE_METADATA_TOOL_NAME,)
 
     if requests_file_search(message):
         return (FILE_SEARCH_TOOL_NAME,)

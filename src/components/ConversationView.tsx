@@ -66,6 +66,9 @@ function getToolDisplayName(toolName: string): string {
         case "files.search":
             return "Buscar archivos";
 
+        case "files.inspect_metadata":
+            return "Consultar metadatos";
+
         case "applications.open":
             return "Abrir aplicación";
 

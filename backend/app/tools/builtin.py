@@ -52,6 +52,11 @@ from .file_search import (
     verify_file_search,
 )
 
+from .file_metadata import (
+    execute_file_metadata,
+    verify_file_metadata,
+)
+
 SYSTEM_STATUS_TOOL_NAME = "system.inspect_status"
 SYSTEM_RESOURCES_TOOL_NAME = "system.inspect_resources"
 SYSTEM_GPU_TOOL_NAME = "system.inspect_gpu"
@@ -73,6 +78,10 @@ FILE_LIST_DIRECTORY_TOOL_NAME = (
     "files.list_directory"
 )
 FILE_SEARCH_TOOL_NAME = "files.search"
+
+FILE_METADATA_TOOL_NAME = (
+    "files.inspect_metadata"
+)
 
 def register_builtin_tools() -> None:
     if tool_executor_registry.get(
@@ -249,4 +258,20 @@ def register_builtin_tools() -> None:
         tool_verifier_registry.register(
             FILE_SEARCH_TOOL_NAME,
             verify_file_search,
+        )
+
+    if tool_executor_registry.get(
+        FILE_METADATA_TOOL_NAME
+    ) is None:
+        tool_executor_registry.register(
+            FILE_METADATA_TOOL_NAME,
+            execute_file_metadata,
+        )
+
+    if tool_verifier_registry.get(
+        FILE_METADATA_TOOL_NAME
+    ) is None:
+        tool_verifier_registry.register(
+            FILE_METADATA_TOOL_NAME,
+            verify_file_metadata,
         )

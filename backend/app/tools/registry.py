@@ -1274,3 +1274,119 @@ tool_registry.register(
         },
     )
 )
+
+tool_registry.register(
+    ToolContract(
+        name="files.inspect_metadata",
+        display_name="Consultar metadatos",
+        description=(
+            "Consulta los metadatos de un archivo o "
+            "carpeta dentro de una raíz autorizada, "
+            "sin abrir ni leer su contenido."
+        ),
+        version="0.1.0",
+        capability="files",
+        action="inspect_metadata",
+        risk_level=ToolRiskLevel.READ_ONLY,
+        confirmation_mode=ConfirmationMode.NEVER,
+        availability=ToolAvailability.AVAILABLE,
+        timeout_seconds=5,
+        input_schema={
+            "type": "object",
+            "properties": {
+                "root_id": {
+                    "enum": [
+                        root.root_id
+                        for root
+                        in AUTHORIZED_FILE_ROOTS
+                    ]
+                },
+                "relative_path": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512,
+                },
+            },
+            "required": [
+                "root_id",
+                "relative_path",
+            ],
+            "additionalProperties": False,
+        },
+        output_schema={
+            "type": "object",
+            "properties": {
+                "captured_at": {
+                    "type": "string",
+                    "minLength": 1,
+                },
+                "root_id": {
+                    "enum": [
+                        root.root_id
+                        for root
+                        in AUTHORIZED_FILE_ROOTS
+                    ]
+                },
+                "root_display_name": {
+                    "type": "string",
+                    "minLength": 1,
+                },
+                "relative_path": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512,
+                },
+                "name": {
+                    "type": "string",
+                    "minLength": 1,
+                },
+                "kind": {
+                    "enum": [
+                        "file",
+                        "directory",
+                        "symlink",
+                        "other",
+                    ]
+                },
+                "size_bytes": {
+                    "anyOf": [
+                        {
+                            "type": "integer",
+                            "minimum": 0,
+                        },
+                        {
+                            "type": "null",
+                        },
+                    ]
+                },
+                "extension": {
+                    "anyOf": [
+                        {
+                            "type": "string",
+                            "minLength": 1,
+                        },
+                        {
+                            "type": "null",
+                        },
+                    ]
+                },
+                "modified_at": {
+                    "type": "string",
+                    "minLength": 1,
+                },
+            },
+            "required": [
+                "captured_at",
+                "root_id",
+                "root_display_name",
+                "relative_path",
+                "name",
+                "kind",
+                "size_bytes",
+                "extension",
+                "modified_at",
+            ],
+            "additionalProperties": False,
+        },
+    )
+)

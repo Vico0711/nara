@@ -37,6 +37,12 @@ interface ChatMessage {
     toolActivity?: ChatToolActivity | null;
 }
 
+const FILE_READ_CONTEXT_PLACEHOLDER = (
+    "NARA mostró el contenido verificado de un archivo "
+    + "de texto. El contenido del archivo se omitió "
+    + "de este contexto conversacional por seguridad."
+);
+
 function getToolDisplayName(toolName: string): string {
     switch (toolName) {
         case "system.inspect_status":
@@ -68,6 +74,9 @@ function getToolDisplayName(toolName: string): string {
 
         case "files.inspect_metadata":
             return "Consultar metadatos";
+
+        case "files.read_text":
+            return "Leer archivo de texto";
 
         case "applications.open":
             return "Abrir aplicación";
@@ -391,21 +400,34 @@ export function ConversationView({
 
         const contextMessages: ConversationMessagePayload[] = (
             nextMessages
-                .flatMap((item) => {
-                    if (
-                        item.role === "user" ||
-                        item.role === "assistant"
-                    ) {
-                        return [
-                            {
-                                role: item.role,
-                                content: item.content,
-                            },
-                        ];
-                    }
+                .flatMap<ConversationMessagePayload>(
+                    (item) => {
+                        if (
+                            item.role !== "user" &&
+                            item.role !== "assistant"
+                        ) {
+                            return [];
+                        }
 
-                    return [];
-                })
+                        const isFileReadResponse = (
+                            item.role === "assistant" &&
+                            item.toolActivity?.tool_name
+                                === "files.read_text"
+                        );
+
+                        const contextMessage:
+                            ConversationMessagePayload = {
+                                role: item.role,
+                                content: (
+                                    isFileReadResponse
+                                        ? FILE_READ_CONTEXT_PLACEHOLDER
+                                        : item.content
+                                ),
+                            };
+
+                        return [contextMessage];
+                    },
+                )
                 .slice(-12)
         );
 

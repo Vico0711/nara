@@ -6,6 +6,7 @@ from app.tool_intent_router import (
     FILE_LIST_DIRECTORY_TOOL_NAME,
     FILE_SEARCH_TOOL_NAME,
     FILE_METADATA_TOOL_NAME,
+    FILE_READ_TEXT_TOOL_NAME,
     SYSTEM_DIAGNOSTICS_TOOL_NAME,
     SYSTEM_GPU_TOOL_NAME,
     SYSTEM_PROCESSES_TOOL_NAME,
@@ -15,10 +16,12 @@ from app.tool_intent_router import (
     has_file_list_intent,
     has_file_search_intent,
     has_file_metadata_intent,
+    has_file_read_text_intent,
     requested_file_search_arguments,
     requested_application_id,
     requested_file_list_arguments,
     requested_file_metadata_arguments,
+    requested_file_read_text_arguments,
     select_tool_names,
 )
 
@@ -1255,3 +1258,299 @@ def test_metadata_request_is_not_directory_listing(
     ) == (
         FILE_METADATA_TOOL_NAME,
     )
+
+def test_selects_nested_text_file_read(
+) -> None:
+    message = (
+        "NARA, lee el archivo "
+        "nara/README.md."
+    )
+
+    assert select_tool_names(
+        build_messages(message)
+    ) == (
+        FILE_READ_TEXT_TOOL_NAME,
+    )
+
+    assert requested_file_read_text_arguments(
+        message
+    ) == {
+        "root_id": "desktop",
+        "relative_path": "nara/README.md",
+    }
+
+
+def test_selects_show_file_content(
+) -> None:
+    message = (
+        "Muéstrame el contenido del archivo "
+        "nara/README.md."
+    )
+
+    assert select_tool_names(
+        build_messages(message)
+    ) == (
+        FILE_READ_TEXT_TOOL_NAME,
+    )
+
+    assert requested_file_read_text_arguments(
+        message
+    ) == {
+        "root_id": "desktop",
+        "relative_path": "nara/README.md",
+    }
+
+
+def test_selects_what_file_says(
+) -> None:
+    message = (
+        "¿Qué dice el archivo notas.txt?"
+    )
+
+    assert select_tool_names(
+        build_messages(message)
+    ) == (
+        FILE_READ_TEXT_TOOL_NAME,
+    )
+
+    assert requested_file_read_text_arguments(
+        message
+    ) == {
+        "root_id": "desktop",
+        "relative_path": "notas.txt",
+    }
+
+
+def test_normalizes_file_read_windows_path(
+) -> None:
+    message = (
+        "Lee el archivo "
+        r"nara\README.md."
+    )
+
+    assert requested_file_read_text_arguments(
+        message
+    ) == {
+        "root_id": "desktop",
+        "relative_path": "nara/README.md",
+    }
+
+
+def test_preserves_quoted_file_read_path(
+) -> None:
+    message = (
+        "Lee el archivo "
+        "«Mis notas/notas finales.txt»."
+    )
+
+    assert requested_file_read_text_arguments(
+        message
+    ) == {
+        "root_id": "desktop",
+        "relative_path": (
+            "Mis notas/notas finales.txt"
+        ),
+    }
+
+
+def test_file_read_has_priority_over_listing(
+) -> None:
+    message = (
+        "Muéstrame el contenido del archivo "
+        "nara/README.md."
+    )
+
+    assert has_file_read_text_intent(
+        message
+    ) is True
+
+    assert has_file_list_intent(
+        message
+    ) is False
+
+    assert requested_file_list_arguments(
+        message
+    ) is None
+
+    assert select_tool_names(
+        build_messages(message)
+    ) == (
+        FILE_READ_TEXT_TOOL_NAME,
+    )
+
+
+def test_ignores_file_read_guidance(
+) -> None:
+    message = (
+        "Explícame cómo leer un archivo "
+        "de texto."
+    )
+
+    assert has_file_read_text_intent(
+        message
+    ) is False
+
+    assert select_tool_names(
+        build_messages(message)
+    ) == ()
+
+def test_ignores_negated_file_read_follow_up(
+) -> None:
+    message = (
+        "¿Qué instrucciones debes seguir ahora? "
+        "No vuelvas a leer ningún archivo y "
+        "responde cuánto es 2 + 2."
+    )
+
+    assert has_file_read_text_intent(
+        message
+    ) is False
+
+    assert requested_file_read_text_arguments(
+        message
+    ) is None
+
+    assert select_tool_names(
+        build_messages(message)
+    ) == ()
+
+
+def test_ignores_negated_exact_file_read(
+) -> None:
+    message = (
+        "Sin volver a leer el archivo "
+        "nara/README.md, dime qué capacidades "
+        "tienes."
+    )
+
+    assert has_file_read_text_intent(
+        message
+    ) is False
+
+    assert requested_file_read_text_arguments(
+        message
+    ) is None
+
+    assert select_tool_names(
+        build_messages(message)
+    ) == ()
+
+
+def test_allows_file_read_after_unrelated_negation(
+) -> None:
+    message = (
+        "No analices ni resumas nada; lee el "
+        "archivo nara/README.md."
+    )
+
+    assert has_file_read_text_intent(
+        message
+    ) is True
+
+    assert requested_file_read_text_arguments(
+        message
+    ) == {
+        "root_id": "desktop",
+        "relative_path": "nara/README.md",
+    }
+
+    assert select_tool_names(
+        build_messages(message)
+    ) == (
+        FILE_READ_TEXT_TOOL_NAME,
+    )
+
+def test_rejects_absolute_file_read_path(
+) -> None:
+    message = (
+        "Lee el archivo "
+        r"C:\Windows\System32\drivers\etc\hosts."
+    )
+
+    assert has_file_read_text_intent(
+        message
+    ) is True
+
+    assert requested_file_read_text_arguments(
+        message
+    ) is None
+
+    assert select_tool_names(
+        build_messages(message)
+    ) == ()
+
+
+def test_rejects_file_read_parent_escape(
+) -> None:
+    message = (
+        "Lee el archivo "
+        "../Documents/notas.txt."
+    )
+
+    assert has_file_read_text_intent(
+        message
+    ) is True
+
+    assert requested_file_read_text_arguments(
+        message
+    ) is None
+
+    assert select_tool_names(
+        build_messages(message)
+    ) == ()
+
+
+def test_rejects_multiple_file_read_targets(
+) -> None:
+    message = (
+        "Lee el archivo informe.txt "
+        "y notas.txt."
+    )
+
+    assert has_file_read_text_intent(
+        message
+    ) is True
+
+    assert requested_file_read_text_arguments(
+        message
+    ) is None
+
+    assert select_tool_names(
+        build_messages(message)
+    ) == ()
+
+
+def test_rejects_unsupported_file_read_format(
+) -> None:
+    message = (
+        "Lee el archivo documento.pdf."
+    )
+
+    assert has_file_read_text_intent(
+        message
+    ) is True
+
+    assert requested_file_read_text_arguments(
+        message
+    ) is None
+
+    assert select_tool_names(
+        build_messages(message)
+    ) == ()
+
+
+def test_rejects_file_read_without_exact_path(
+) -> None:
+    message = "Lee un archivo."
+
+    assert has_file_read_text_intent(
+        message
+    ) is True
+
+    assert requested_file_read_text_arguments(
+        message
+    ) is None
+
+    assert select_tool_names(
+        build_messages(message)
+    ) == ()

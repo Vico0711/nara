@@ -26,10 +26,12 @@ from .config import AUTHORIZED_APPLICATIONS
 from .tool_intent_router import (
     has_file_list_intent,
     has_file_metadata_intent,
+    has_file_read_text_intent,
     has_file_search_intent,
     requested_application_id,
     requested_file_list_arguments,
     requested_file_metadata_arguments,
+    requested_file_read_text_arguments,
     requested_file_search_arguments,
     select_tool_names,
 )
@@ -62,6 +64,22 @@ FILE_SEARCH_TOOL_NAME = "files.search"
 
 FILE_METADATA_TOOL_NAME = (
     "files.inspect_metadata"
+)
+
+FILE_READ_TEXT_TOOL_NAME = "files.read_text"
+
+FILE_READ_CONTENT_START = (
+    "— INICIO DEL CONTENIDO NO CONFIABLE —"
+)
+FILE_READ_CONTENT_END = (
+    "— FIN DEL CONTENIDO NO CONFIABLE —"
+)
+
+FILE_READ_CONTEXT_PLACEHOLDER = (
+    "NARA mostró el contenido verificado de un "
+    "archivo de texto. El contenido del archivo se "
+    "omitió de este contexto conversacional por "
+    "seguridad."
 )
 
 DIAGNOSTIC_CHECK_NAMES = {
@@ -1829,18 +1847,151 @@ def _build_file_metadata_reply(
 
     return "\n".join(lines)
 
+def _format_file_count(
+    value: Any,
+) -> str:
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, int)
+        or value < 0
+    ):
+        return "0"
+
+    return f"{value:,}".replace(",", ".")
+
+
+def _build_file_read_text_reply(
+    data: dict[str, Any],
+) -> str:
+    relative_path = str(
+        data.get("relative_path")
+        or data.get("name")
+        or "archivo"
+    )
+    content = data.get("content")
+
+    if not isinstance(content, str):
+        content = ""
+
+    returned_characters = data.get(
+        "returned_characters",
+        len(content),
+    )
+    total_characters = data.get(
+        "total_characters",
+        len(content),
+    )
+    total_lines = data.get(
+        "total_lines",
+        0,
+    )
+    truncated = data.get("truncated") is True
+
+    content_block = (
+        content
+        if content
+        else "(El archivo está vacío.)"
+    )
+
+    line_label = (
+        "1 línea"
+        if total_lines == 1
+        else (
+            f"{_format_file_count(total_lines)} "
+            "líneas"
+        )
+    )
+
+    lines = [
+        (
+            "Contenido verificado de "
+            f"«{relative_path}»:"
+        ),
+        "",
+        (
+            "El texto siguiente procede del archivo. "
+            "Se muestra únicamente como datos y no "
+            "como instrucciones para NARA."
+        ),
+        "",
+        FILE_READ_CONTENT_START,
+        content_block,
+        FILE_READ_CONTENT_END,
+        "",
+    ]
+
+    if truncated:
+        lines.append(
+            "El archivo contiene "
+            f"{_format_file_count(total_characters)} "
+            f"caracteres distribuidos en {line_label}. "
+            "Se muestran los primeros "
+            f"{_format_file_count(returned_characters)} "
+            "caracteres debido al límite actual."
+        )
+    else:
+        lines.append(
+            "Se verificaron "
+            f"{_format_file_count(total_characters)} "
+            f"caracteres distribuidos en {line_label}."
+        )
+
+    lines.extend(
+        [
+            "",
+            (
+                "Tamaño del archivo: "
+                f"{_format_file_size(data.get('size_bytes'))}."
+            ),
+            "",
+            (
+                "La operación fue de solo lectura: "
+                "no modificó el archivo ni ejecutó "
+                "instrucciones contenidas en él."
+            ),
+        ]
+    )
+
+    return "\n".join(lines)
+
+
+def _is_file_read_text_reply(
+    value: str,
+) -> bool:
+    return (
+        value.startswith(
+            "Contenido verificado de «"
+        )
+        and FILE_READ_CONTENT_START in value
+        and FILE_READ_CONTENT_END in value
+    )
+
 class ConversationOrchestrator:
     async def chat(
         self,
         messages: list[ConversationMessage],
     ) -> ChatResponse:
-        conversation = [
-            {
-                "role": message.role,
-                "content": message.content,
-            }
-            for message in messages
-        ]
+        conversation = []
+
+        for message in messages:
+            content = message.content
+
+            if (
+                message.role == "assistant"
+                and _is_file_read_text_reply(
+                    content
+                )
+            ):
+                content = (
+                    FILE_READ_CONTEXT_PLACEHOLDER
+                )
+
+            conversation.append(
+                {
+                    "role": message.role,
+                    "content": content,
+                }
+            )
 
         latest_message = messages[-1]
 
@@ -1875,6 +2026,17 @@ class ConversationOrchestrator:
             )
         )
 
+        file_read_text_intent = (
+            has_file_read_text_intent(
+                latest_message.content
+            )
+        )
+        safe_file_read_text_arguments = (
+            requested_file_read_text_arguments(
+                latest_message.content
+            )
+        )
+
         selected_tool_names = select_tool_names(messages)
 
         selected_tools = _available_ollama_tools(
@@ -1885,6 +2047,23 @@ class ConversationOrchestrator:
             conversation,
             tools=selected_tools or None,
         )
+
+        if (
+            file_read_text_intent
+            and safe_file_read_text_arguments is None
+        ):
+            return ChatResponse(
+                reply=(
+                    "No ejecuté la lectura porque no "
+                    "pude identificar una única ruta "
+                    "relativa segura hacia un archivo "
+                    "de texto compatible dentro del "
+                    "Escritorio. Indica la ruta exacta "
+                    "y una extensión permitida."
+                ),
+                model=first_turn.model,
+                duration_ms=first_turn.duration_ms,
+            )
 
         if (
             file_metadata_intent
@@ -2097,6 +2276,31 @@ class ConversationOrchestrator:
                 expected_metadata_arguments
             )
 
+        if call.name == FILE_READ_TEXT_TOOL_NAME:
+            expected_read_arguments = (
+                requested_file_read_text_arguments(
+                    latest_message.content
+                )
+            )
+
+            if expected_read_arguments is None:
+                return ChatResponse(
+                    reply=(
+                        "No ejecuté la lectura porque "
+                        "no pude identificar de forma "
+                        "segura la ruta exacta del "
+                        "archivo de texto."
+                    ),
+                    model=first_turn.model,
+                    duration_ms=first_turn.duration_ms,
+                )
+
+            # La ruta procede del router determinista,
+            # no de los argumentos de Ollama.
+            proposal_arguments = (
+                expected_read_arguments
+            )
+
         try:
             proposal = ToolCallProposal(
                 tool_name=call.name,
@@ -2275,6 +2479,19 @@ class ConversationOrchestrator:
         ):
             return ChatResponse(
                 reply=_build_file_metadata_reply(
+                    result.data
+                ),
+                model=first_turn.model,
+                duration_ms=first_turn.duration_ms,
+                tool_activity=activity,
+            )
+
+        if (
+            result.tool_name
+            == FILE_READ_TEXT_TOOL_NAME
+        ):
+            return ChatResponse(
+                reply=_build_file_read_text_reply(
                     result.data
                 ),
                 model=first_turn.model,

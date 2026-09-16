@@ -29,6 +29,7 @@ AVAILABLE_READ_ONLY_TOOLS = (
     "files.list_directory",
     "files.search",
     "files.inspect_metadata",
+    "files.read_text",
 )
 
 AVAILABLE_CONFIRMATION_TOOLS = (
@@ -116,6 +117,47 @@ def test_lists_registered_contracts(
         assert contract["risk_level"] == "read_only"
         assert contract["confirmation_mode"] == "never"
 
+def test_file_read_text_contract_has_safety_limits(
+    client: TestClient,
+) -> None:
+    response = client.get("/tools/contracts")
+
+    assert response.status_code == 200
+
+    contract = next(
+        item
+        for item in response.json()
+        if item["name"] == "files.read_text"
+    )
+
+    properties = (
+        contract["output_schema"]["properties"]
+    )
+
+    assert (
+        properties["content"]["maxLength"]
+        == 20_000
+    )
+    assert (
+        properties["returned_characters"][
+            "maximum"
+        ]
+        == 20_000
+    )
+    assert (
+        properties["size_bytes"]["maximum"]
+        == 512 * 1024
+    )
+    assert (
+        properties["content_is_untrusted"][
+            "enum"
+        ]
+        == [True]
+    )
+    assert (
+        properties["content_sha256"]["pattern"]
+        == "^[0-9a-f]{64}$"
+    )
 
 @pytest.mark.parametrize(
     "tool_name",
@@ -137,6 +179,10 @@ def test_supervisor_prepares_available_read_only_tool(
         "files.inspect_metadata": {
             "root_id": "desktop",
             "relative_path": ".",
+        },
+        "files.read_text": {
+            "root_id": "desktop",
+            "relative_path": "notas.txt",
         },
     }
 

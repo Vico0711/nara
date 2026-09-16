@@ -1,6 +1,8 @@
 import unicodedata
 import re
 
+from pathlib import PurePosixPath
+
 from collections.abc import Sequence
 
 from .schemas import ConversationMessage
@@ -8,6 +10,11 @@ from .schemas import ConversationMessage
 from .tools.file_paths import (
     normalize_relative_path,
 )
+
+from .tools.file_read_text_policy import (
+    ALLOWED_TEXT_EXTENSIONS,
+)
+
 
 SYSTEM_STATUS_TOOL_NAME = "system.inspect_status"
 SYSTEM_RESOURCES_TOOL_NAME = "system.inspect_resources"
@@ -37,6 +44,8 @@ FILE_SEARCH_TOOL_NAME = "files.search"
 FILE_METADATA_TOOL_NAME = (
     "files.inspect_metadata"
 )
+
+FILE_READ_TEXT_TOOL_NAME = "files.read_text"
 
 SYSTEM_TARGET_MARKERS = (
     "tu estado",
@@ -530,6 +539,92 @@ FILE_METADATA_OBJECT_PREFIX_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
+FILE_READ_TEXT_GUIDANCE_MARKERS = (
+    "como leer un archivo",
+    "como puedo leer un archivo",
+    "como leer archivos",
+    "explicame como leer",
+    "instrucciones para leer un archivo",
+    "que significa leer un archivo",
+)
+
+FILE_READ_TEXT_NEGATION_PATTERNS = (
+    re.compile(
+        (
+            r"\bno\s+"
+            r"(?:vuelvas?\s+a\s+)?"
+            r"(?:"
+            r"leas|lee|leeme|"
+            r"leer(?:lo|la|los|las)?"
+            r")\b"
+        ),
+        re.IGNORECASE,
+    ),
+    re.compile(
+        (
+            r"\bsin\s+"
+            r"(?:volver\s+a\s+)?"
+            r"leer(?:lo|la|los|las)?\b"
+        ),
+        re.IGNORECASE,
+    ),
+    re.compile(
+        (
+            r"\bno\s+"
+            r"(?:quiero|necesito)\s+que\s+"
+            r"(?:(?:abras?|consultes?|revises?)"
+            r"\s+(?:ni|o)\s+)?"
+            r"(?:leas|leer)\b"
+        ),
+        re.IGNORECASE,
+    ),
+)
+
+
+FILE_READ_TEXT_DIRECT_PATTERN = re.compile(
+    (
+        r"\b(?:"
+        r"léeme|leeme|lee|leer"
+        r")\s+"
+        r"(?:(?:(?:el|la|un|una|mi)\s+)?"
+        r"(?:archivo|documento)\s+)?"
+    ),
+    re.IGNORECASE,
+)
+
+
+FILE_READ_TEXT_CONTENT_PATTERN = re.compile(
+    (
+        r"\b(?:"
+        r"muéstrame|muestrame|muestra|mostrar|"
+        r"enséñame|ensename|enseña|ensena"
+        r")\s+"
+        r"(?:el\s+)?contenido\s+"
+        r"(?:de|del|de\s+la)\s+"
+        r"(?:(?:el|la|un|una|mi)\s+)?"
+        r"(?:archivo|documento)\s+"
+    ),
+    re.IGNORECASE,
+)
+
+
+FILE_READ_TEXT_QUESTION_PATTERN = re.compile(
+    (
+        r"\b(?:qué|que)\s+"
+        r"(?:dice|contiene)\s+"
+        r"(?:(?:(?:el|la|un|una|mi)\s+)?"
+        r"(?:archivo|documento)\s+)"
+    ),
+    re.IGNORECASE,
+)
+
+
+FILE_READ_TEXT_TARGET_PATTERNS = (
+    FILE_READ_TEXT_DIRECT_PATTERN,
+    FILE_READ_TEXT_CONTENT_PATTERN,
+    FILE_READ_TEXT_QUESTION_PATTERN,
+)
+
 FILE_LIST_DIRECT_ACTION_MARKERS = (
     "lista",
     "listar",
@@ -938,7 +1033,10 @@ def has_file_list_intent(
 
     # Una solicitud explícita de metadatos no debe
     # interpretarse también como listado de carpeta.
-    if has_file_metadata_intent(message):
+    if (
+        has_file_metadata_intent(message)
+        or has_file_read_text_intent(message)
+    ):
         return False
 
     if _contains_any(
@@ -974,7 +1072,10 @@ def requested_file_list_arguments(
 
     # Evita que una consulta de metadatos active
     # las restricciones de files.list_directory.
-    if has_file_metadata_intent(message):
+    if (
+        has_file_metadata_intent(message)
+        or has_file_read_text_intent(message)
+    ):
         return None
 
     if _contains_any(
@@ -1401,6 +1502,136 @@ def requests_file_metadata(
         is not None
     )
 
+def _requested_file_read_text_path(
+    message: str,
+) -> str | None:
+    target_matches = []
+
+    for pattern in FILE_READ_TEXT_TARGET_PATTERNS:
+        target_matches.extend(
+            pattern.finditer(message)
+        )
+
+    if len(target_matches) != 1:
+        return None
+
+    target_match = target_matches[0]
+
+    candidate = message[
+        target_match.end():
+    ]
+
+    candidate = _strip_file_search_suffix(
+        candidate
+    )
+
+    candidate = _unwrap_file_search_quotes(
+        candidate
+    )
+
+    if candidate is None:
+        return None
+
+    normalized_candidate = _normalize_text(
+        candidate
+    )
+
+    if normalized_candidate in {
+        "archivo",
+        "documento",
+        "texto",
+        "un archivo",
+        "un documento",
+    }:
+        return None
+
+    if (
+        " y " in normalized_candidate
+        or " o " in normalized_candidate
+    ):
+        return None
+
+    try:
+        normalized_path = (
+            normalize_relative_path(candidate)
+        )
+    except (
+        ValueError,
+        PermissionError,
+    ):
+        return None
+
+    if normalized_path == ".":
+        return None
+
+    extension = PurePosixPath(
+        normalized_path
+    ).suffix.casefold()
+
+    if extension not in ALLOWED_TEXT_EXTENSIONS:
+        return None
+
+    return normalized_path
+
+
+def has_file_read_text_intent(
+    message: str,
+) -> bool:
+    normalized = _normalize_text(message)
+
+    if _contains_any(
+        normalized,
+        FILE_READ_TEXT_GUIDANCE_MARKERS,
+    ):
+        return False
+
+    has_negated_read_action = any(
+        pattern.search(normalized) is not None
+        for pattern
+        in FILE_READ_TEXT_NEGATION_PATTERNS
+    )
+
+    if has_negated_read_action:
+        return False
+
+    return any(
+        pattern.search(message) is not None
+        for pattern
+        in FILE_READ_TEXT_TARGET_PATTERNS
+    )
+
+
+def requested_file_read_text_arguments(
+    message: str,
+) -> dict[str, str] | None:
+    if not has_file_read_text_intent(message):
+        return None
+
+    relative_path = (
+        _requested_file_read_text_path(
+            message
+        )
+    )
+
+    if relative_path is None:
+        return None
+
+    return {
+        "root_id": "desktop",
+        "relative_path": relative_path,
+    }
+
+
+def requests_file_read_text(
+    message: str,
+) -> bool:
+    return (
+        requested_file_read_text_arguments(
+            message
+        )
+        is not None
+    )
+
 def requests_application_status(
     message: str,
 ) -> bool:
@@ -1572,6 +1803,9 @@ def _select_requested_tool(
 
     if requests_system_gpu(message):
         return (SYSTEM_GPU_TOOL_NAME,)
+
+    if requests_file_read_text(message):
+        return (FILE_READ_TEXT_TOOL_NAME,)
 
     if requests_file_metadata(message):
         return (FILE_METADATA_TOOL_NAME,)

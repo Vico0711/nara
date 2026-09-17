@@ -6,9 +6,9 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
-
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 DATABASE_FILENAME = "nara.db"
 PERSISTENT_PERMISSION_POLICIES = frozenset(
     {
@@ -17,6 +17,10 @@ PERSISTENT_PERMISSION_POLICIES = frozenset(
         "allow_always",
     }
 )
+MAX_PROJECT_NAME_LENGTH = 80
+MAX_PROJECT_DESCRIPTION_LENGTH = 500
+MAX_PROJECT_ROOT_ID_LENGTH = 40
+MAX_PROJECT_RELATIVE_PATH_LENGTH = 512
 
 
 def resolve_data_directory() -> Path:
@@ -101,6 +105,33 @@ def initialize_database() -> None:
                 updated_at TEXT NOT NULL,
                 UNIQUE(capability, action)
             );
+
+            CREATE TABLE IF NOT EXISTS projects (
+                project_id TEXT PRIMARY KEY,
+                name TEXT NOT NULL
+                    CHECK (
+                        length(trim(name))
+                        BETWEEN 1 AND 80
+                    ),
+                root_id TEXT NOT NULL,
+                relative_path TEXT NOT NULL,
+                description TEXT
+                    CHECK (
+                        description IS NULL
+                        OR length(description) <= 500
+                    ),
+                is_active INTEGER NOT NULL DEFAULT 1
+                    CHECK (is_active IN (0, 1)),
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                UNIQUE(root_id, relative_path)
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_projects_active_name
+                ON projects(
+                    is_active,
+                    name COLLATE NOCASE
+                );
             """
         )
 
@@ -337,3 +368,202 @@ def delete_permission_rule(
         )
 
     return cursor.rowcount > 0
+
+def _project_row_to_dict(
+    row: sqlite3.Row,
+) -> dict[str, Any]:
+    return {
+        "project_id": str(row["project_id"]),
+        "name": str(row["name"]),
+        "root_id": str(row["root_id"]),
+        "relative_path": str(row["relative_path"]),
+        "description": (
+            str(row["description"])
+            if row["description"] is not None
+            else None
+        ),
+        "is_active": bool(row["is_active"]),
+        "created_at": str(row["created_at"]),
+        "updated_at": str(row["updated_at"]),
+    }
+
+
+def create_project_record(
+    *,
+    name: str,
+    root_id: str,
+    relative_path: str,
+    description: str | None = None,
+) -> dict[str, Any]:
+    normalized_name = name.strip()
+    normalized_root_id = root_id.strip()
+    normalized_relative_path = (
+        relative_path.strip()
+    )
+    normalized_description = (
+        description.strip()
+        if description is not None
+        else None
+    )
+
+    if not (
+        1
+        <= len(normalized_name)
+        <= MAX_PROJECT_NAME_LENGTH
+    ):
+        raise ValueError(
+            "El nombre del proyecto debe tener "
+            "entre 1 y 80 caracteres."
+        )
+
+    if not (
+        1
+        <= len(normalized_root_id)
+        <= MAX_PROJECT_ROOT_ID_LENGTH
+    ):
+        raise ValueError(
+            "El identificador de raíz del proyecto "
+            "no es válido."
+        )
+
+    if not (
+        1
+        <= len(normalized_relative_path)
+        <= MAX_PROJECT_RELATIVE_PATH_LENGTH
+    ):
+        raise ValueError(
+            "La ruta relativa del proyecto "
+            "no es válida."
+        )
+
+    if normalized_description == "":
+        normalized_description = None
+
+    if (
+        normalized_description is not None
+        and len(normalized_description)
+        > MAX_PROJECT_DESCRIPTION_LENGTH
+    ):
+        raise ValueError(
+            "La descripción del proyecto supera "
+            "los 500 caracteres."
+        )
+
+    project_id = str(uuid4())
+    now = datetime.now(timezone.utc).isoformat()
+
+    try:
+        with database_connection() as connection:
+            connection.execute(
+                """
+                INSERT INTO projects (
+                    project_id,
+                    name,
+                    root_id,
+                    relative_path,
+                    description,
+                    is_active,
+                    created_at,
+                    updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, 1, ?, ?)
+                """,
+                (
+                    project_id,
+                    normalized_name,
+                    normalized_root_id,
+                    normalized_relative_path,
+                    normalized_description,
+                    now,
+                    now,
+                ),
+            )
+    except sqlite3.IntegrityError as error:
+        raise ValueError(
+            "Ya existe un proyecto registrado "
+            "para esa ruta."
+        ) from error
+
+    project = get_project_record(project_id)
+
+    if project is None:
+        raise RuntimeError(
+            "El proyecto fue guardado pero no pudo "
+            "recuperarse."
+        )
+
+    return project
+
+
+def get_project_record(
+    project_id: str,
+) -> dict[str, Any] | None:
+    normalized_project_id = project_id.strip()
+
+    if not normalized_project_id:
+        return None
+
+    with database_connection() as connection:
+        row = connection.execute(
+            """
+            SELECT
+                project_id,
+                name,
+                root_id,
+                relative_path,
+                description,
+                is_active,
+                created_at,
+                updated_at
+            FROM projects
+            WHERE project_id = ?
+            """,
+            (normalized_project_id,),
+        ).fetchone()
+
+    if row is None:
+        return None
+
+    return _project_row_to_dict(row)
+
+
+def list_project_records(
+    *,
+    active_only: bool = True,
+) -> list[dict[str, Any]]:
+    if not isinstance(active_only, bool):
+        raise ValueError(
+            "active_only debe ser un valor booleano."
+        )
+
+    where_clause = (
+        "WHERE is_active = 1"
+        if active_only
+        else ""
+    )
+
+    with database_connection() as connection:
+        rows = connection.execute(
+            f"""
+            SELECT
+                project_id,
+                name,
+                root_id,
+                relative_path,
+                description,
+                is_active,
+                created_at,
+                updated_at
+            FROM projects
+            {where_clause}
+            ORDER BY
+                name COLLATE NOCASE ASC,
+                created_at ASC,
+                project_id ASC
+            """
+        ).fetchall()
+
+    return [
+        _project_row_to_dict(row)
+        for row in rows
+    ]

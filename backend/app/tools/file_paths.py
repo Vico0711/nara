@@ -1,8 +1,10 @@
 import re
+import stat
 
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
+
 
 from ..config import (
     AUTHORIZED_FILE_ROOTS,
@@ -137,6 +139,53 @@ def is_within_root(
         or root_path in candidate.parents
     )
 
+def is_reparse_point(
+    metadata: Any,
+) -> bool:
+    file_attributes = getattr(
+        metadata,
+        "st_file_attributes",
+        0,
+    )
+    reparse_attribute = getattr(
+        stat,
+        "FILE_ATTRIBUTE_REPARSE_POINT",
+        0,
+    )
+
+    return bool(
+        reparse_attribute
+        and file_attributes & reparse_attribute
+    )
+
+
+def ensure_no_reparse_points(
+    resolution: AuthorizedPathResolution,
+) -> None:
+    if resolution.relative_path == ".":
+        return
+
+    current_path = resolution.root_path
+
+    for part in resolution.relative_path.split("/"):
+        current_path = current_path / part
+
+        try:
+            metadata = current_path.lstat()
+        except OSError as error:
+            raise RuntimeError(
+                "No fue posible comprobar de forma "
+                "segura la ruta solicitada."
+            ) from error
+
+        if (
+            stat.S_ISLNK(metadata.st_mode)
+            or is_reparse_point(metadata)
+        ):
+            raise PermissionError(
+                "La ruta solicitada contiene enlaces "
+                "simbólicos o puntos de reanálisis."
+            )
 
 def resolve_authorized_path(
     arguments: dict[str, Any],

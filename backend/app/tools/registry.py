@@ -1546,3 +1546,249 @@ tool_registry.register(
         },
     )
 )
+
+tool_registry.register(
+    ToolContract(
+        name="projects.list",
+        display_name="Listar proyectos registrados",
+        description=(
+            "Consulta los proyectos activos registrados "
+            "en NARA sin abrirlos ni modificar la base "
+            "de datos o el sistema de archivos."
+        ),
+        version="0.1.0",
+        capability="projects",
+        action="list",
+        risk_level=ToolRiskLevel.READ_ONLY,
+        confirmation_mode=ConfirmationMode.NEVER,
+        availability=ToolAvailability.AVAILABLE,
+        timeout_seconds=5,
+        input_schema={
+            "type": "object",
+            "properties": {},
+            "additionalProperties": False,
+        },
+        output_schema={
+            "type": "object",
+            "properties": {
+                "captured_at": {
+                    "type": "string",
+                    "minLength": 1,
+                },
+                "project_count": {
+                    "type": "integer",
+                    "minimum": 0,
+                },
+                "projects": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "project_id": {
+                                "type": "string",
+                                "minLength": 36,
+                                "maxLength": 36,
+                            },
+                            "name": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 80,
+                            },
+                            "root_id": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 40,
+                            },
+                            "relative_path": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 512,
+                            },
+                            "description": {
+                                "anyOf": [
+                                    {
+                                        "type": "string",
+                                        "maxLength": 500,
+                                    },
+                                    {
+                                        "type": "null",
+                                    },
+                                ]
+                            },
+                            "is_active": {
+                                "type": "boolean",
+                                "enum": [True],
+                            },
+                            "created_at": {
+                                "type": "string",
+                                "minLength": 1,
+                            },
+                            "updated_at": {
+                                "type": "string",
+                                "minLength": 1,
+                            },
+                        },
+                        "required": [
+                            "project_id",
+                            "name",
+                            "root_id",
+                            "relative_path",
+                            "description",
+                            "is_active",
+                            "created_at",
+                            "updated_at",
+                        ],
+                        "additionalProperties": False,
+                    },
+                },
+            },
+            "required": [
+                "captured_at",
+                "project_count",
+                "projects",
+            ],
+            "additionalProperties": False,
+        },
+    )
+)
+
+tool_registry.register(
+    ToolContract(
+        name="projects.register",
+        display_name="Registrar proyecto",
+        description=(
+            "Registra en NARA una carpeta existente "
+            "situada dentro de una raíz autorizada. "
+            "No crea, mueve ni modifica archivos."
+        ),
+        version="0.1.1",
+        capability="projects",
+        action="register",
+        risk_level=ToolRiskLevel.LOW,
+        confirmation_mode=ConfirmationMode.ALWAYS,
+        availability=ToolAvailability.AVAILABLE,
+        timeout_seconds=5,
+        input_schema={
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120,
+                },
+                "root_id": {
+                    "enum": [
+                        root.root_id
+                        for root
+                        in AUTHORIZED_FILE_ROOTS
+                    ]
+                },
+                "relative_path": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512,
+                },
+                "description": {
+                    "anyOf": [
+                        {
+                            "type": "string",
+                            "maxLength": 1_000,
+                        },
+                        {
+                            "type": "null",
+                        },
+                    ]
+                },
+            },
+            "required": [
+                "name",
+                "root_id",
+                "relative_path",
+            ],
+            "additionalProperties": False,
+        },
+        output_schema={
+            "type": "object",
+            "properties": {
+                "registered_at": {
+                    "type": "string",
+                    "minLength": 1,
+                },
+                "checked_at": {
+                    "type": "string",
+                    "minLength": 1,
+                },
+                "already_registered": {
+                    "type": "boolean",
+                },
+                "project_id": {
+                    "type": "string",
+                    "minLength": 1,
+                },
+                "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120,
+                },
+                "root_id": {
+                    "enum": [
+                        root.root_id
+                        for root in AUTHORIZED_FILE_ROOTS
+                    ],
+                },
+                "root_display_name": {
+                    "type": "string",
+                    "minLength": 1,
+                },
+                "relative_path": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512,
+                },
+                "description": {
+                    "anyOf": [
+                        {
+                            "type": "string",
+                            "maxLength": 1_000,
+                        },
+                        {
+                            "type": "null",
+                        },
+                    ],
+                },
+                "is_active": {
+                    "type": "boolean",
+                    "enum": [True],
+                },
+                "created_at": {
+                    "type": "string",
+                    "minLength": 1,
+                },
+                "updated_at": {
+                    "type": "string",
+                    "minLength": 1,
+                },
+                "path_verified": {
+                    "type": "boolean",
+                    "enum": [True],
+                },
+            },
+            "required": [
+                "registered_at",
+                "checked_at",
+                "already_registered",
+                "project_id",
+                "name",
+                "root_id",
+                "root_display_name",
+                "relative_path",
+                "description",
+                "is_active",
+                "created_at",
+                "updated_at",
+                "path_verified",
+            ],
+            "additionalProperties": False,
+        },
+    )
+)

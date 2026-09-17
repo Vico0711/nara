@@ -7,6 +7,7 @@ from app.tool_intent_router import (
     FILE_SEARCH_TOOL_NAME,
     FILE_METADATA_TOOL_NAME,
     FILE_READ_TEXT_TOOL_NAME,
+    PROJECT_REGISTER_TOOL_NAME,
     SYSTEM_DIAGNOSTICS_TOOL_NAME,
     SYSTEM_GPU_TOOL_NAME,
     SYSTEM_PROCESSES_TOOL_NAME,
@@ -17,11 +18,13 @@ from app.tool_intent_router import (
     has_file_search_intent,
     has_file_metadata_intent,
     has_file_read_text_intent,
+    has_project_register_intent,
     requested_file_search_arguments,
     requested_application_id,
     requested_file_list_arguments,
     requested_file_metadata_arguments,
     requested_file_read_text_arguments,
+    requested_project_register_arguments,
     select_tool_names,
 )
 
@@ -1550,6 +1553,183 @@ def test_rejects_file_read_without_exact_path(
     assert requested_file_read_text_arguments(
         message
     ) is None
+
+    assert select_tool_names(
+        build_messages(message)
+    ) == ()
+
+def test_selects_project_registration() -> None:
+    message = (
+        "NARA, registra la carpeta nara "
+        "como proyecto."
+    )
+
+    assert has_project_register_intent(
+        message
+    ) is True
+
+    assert requested_project_register_arguments(
+        message
+    ) == {
+        "name": "nara",
+        "root_id": "desktop",
+        "relative_path": "nara",
+    }
+
+    assert select_tool_names(
+        build_messages(message)
+    ) == (
+        PROJECT_REGISTER_TOOL_NAME,
+    )
+
+
+def test_normalizes_nested_project_path() -> None:
+    message = (
+        "Registra la carpeta "
+        r"Proyectos\nara como proyecto."
+    )
+
+    assert requested_project_register_arguments(
+        message
+    ) == {
+        "name": "nara",
+        "root_id": "desktop",
+        "relative_path": "Proyectos/nara",
+    }
+
+
+def test_preserves_quoted_project_path() -> None:
+    message = (
+        "Agrega la carpeta "
+        "«Proyectos Personales» "
+        "como proyecto."
+    )
+
+    assert requested_project_register_arguments(
+        message
+    ) == {
+        "name": "Proyectos Personales",
+        "root_id": "desktop",
+        "relative_path": (
+            "Proyectos Personales"
+        ),
+    }
+
+
+def test_selects_reversed_project_request() -> None:
+    message = (
+        "Registra como proyecto la carpeta "
+        "finanzas-app."
+    )
+
+    assert select_tool_names(
+        build_messages(message)
+    ) == (
+        PROJECT_REGISTER_TOOL_NAME,
+    )
+
+    assert requested_project_register_arguments(
+        message
+    ) == {
+        "name": "finanzas-app",
+        "root_id": "desktop",
+        "relative_path": "finanzas-app",
+    }
+
+
+def test_ignores_project_registration_guidance(
+) -> None:
+    message = (
+        "Explícame cómo registrar la carpeta "
+        "nara como proyecto."
+    )
+
+    assert has_project_register_intent(
+        message
+    ) is False
+
+    assert select_tool_names(
+        build_messages(message)
+    ) == ()
+
+
+def test_ignores_negated_project_registration(
+) -> None:
+    message = (
+        "No quiero registrar la carpeta nara "
+        "como proyecto."
+    )
+
+    assert has_project_register_intent(
+        message
+    ) is False
+
+    assert select_tool_names(
+        build_messages(message)
+    ) == ()
+
+
+def test_rejects_absolute_project_path() -> None:
+    message = (
+        "Registra la carpeta "
+        r"C:\Users\coell\Desktop\nara "
+        "como proyecto."
+    )
+
+    assert has_project_register_intent(
+        message
+    ) is True
+
+    assert (
+        requested_project_register_arguments(
+            message
+        )
+        is None
+    )
+
+    assert select_tool_names(
+        build_messages(message)
+    ) == ()
+
+
+def test_rejects_project_parent_escape() -> None:
+    message = (
+        "Registra la carpeta "
+        "../Documents como proyecto."
+    )
+
+    assert has_project_register_intent(
+        message
+    ) is True
+
+    assert (
+        requested_project_register_arguments(
+            message
+        )
+        is None
+    )
+
+    assert select_tool_names(
+        build_messages(message)
+    ) == ()
+
+
+def test_rejects_multiple_project_paths() -> None:
+    message = (
+        "Registra la carpeta nara y la carpeta "
+        "finanzas-app como proyecto."
+    )
+
+    assert has_project_register_intent(
+        message
+    ) is True
+
+    assert (
+        requested_project_register_arguments(
+            message
+        )
+        is None
+    )
 
     assert select_tool_names(
         build_messages(message)

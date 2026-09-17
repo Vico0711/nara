@@ -37,6 +37,39 @@ interface ChatMessage {
     toolActivity?: ChatToolActivity | null;
 }
 
+interface ProjectRegisterData {
+    project_id: string;
+    name: string;
+    root_display_name: string;
+    relative_path: string;
+    is_active: boolean;
+    path_verified: boolean;
+    already_registered: boolean;
+}
+
+function isProjectRegisterData(
+    value: unknown,
+): value is ProjectRegisterData {
+    if (
+        typeof value !== "object" ||
+        value === null
+    ) {
+        return false;
+    }
+
+    const data = value as Record<string, unknown>;
+
+    return (
+        typeof data.project_id === "string" &&
+        typeof data.name === "string" &&
+        typeof data.root_display_name === "string" &&
+        typeof data.relative_path === "string" &&
+        typeof data.already_registered === "boolean" &&
+        data.is_active === true &&
+        data.path_verified === true
+    );
+}
+
 const FILE_READ_CONTEXT_PLACEHOLDER = (
     "NARA mostró el contenido verificado de un archivo "
     + "de texto. El contenido del archivo se omitió "
@@ -84,6 +117,9 @@ function getToolDisplayName(toolName: string): string {
         case "applications.focus":
             return "Enfocar aplicación";
 
+        case "projects.register":
+            return "Registrar proyecto";
+
         default:
             return "Herramienta supervisada";
     }
@@ -92,9 +128,10 @@ function getToolDisplayName(toolName: string): string {
 function getActivityLabel(
     activity: ChatToolActivity,
 ): string {
-    const isApplicationAction = (
+    const isConfirmedAction = (
         activity.tool_name === "applications.open" ||
-        activity.tool_name === "applications.focus"
+        activity.tool_name === "applications.focus" ||
+        activity.tool_name === "projects.register"
     );
 
     if (activity.status === "confirmation_required") {
@@ -102,7 +139,7 @@ function getActivityLabel(
     }
 
     if (
-        isApplicationAction &&
+        isConfirmedAction &&
         activity.status === "cancelled"
     ) {
         return "Rechazada";
@@ -117,7 +154,15 @@ function getActivityLabel(
     }
 
     if (
-        isApplicationAction &&
+        activity.tool_name === "projects.register" &&
+        activity.status === "success" &&
+        activity.verified
+    ) {
+        return "Proyecto · verificado";
+    }
+
+    if (
+        isConfirmedAction &&
         activity.status === "success" &&
         activity.verified
     ) {
@@ -215,6 +260,52 @@ function getApplicationFocusReply(
     );
 }
 
+function getProjectRegisterReply(
+    result: ToolRunResult,
+): string | null {
+    if (
+        result.tool_name !== "projects.register" ||
+        result.status !== "success" ||
+        result.verification?.passed !== true ||
+        !isProjectRegisterData(result.data)
+    ) {
+        return null;
+    }
+
+    const data = result.data;
+
+    const location = (
+        data.relative_path === "."
+            ? data.root_display_name
+            : (
+                `${data.root_display_name}/` +
+                data.relative_path
+            )
+    );
+
+    if (data.already_registered) {
+        return (
+            `El proyecto «${data.name}» ya estaba ` +
+            "registrado y continúa activo.\n\n" +
+            `• Carpeta autorizada: ${location}\n` +
+            "• Estado: Activo\n\n" +
+            "No fue necesario crear otro registro. " +
+            "NARA no creó, movió ni modificó archivos " +
+            "dentro de la carpeta."
+        );
+    }
+
+    return (
+        `El proyecto «${data.name}» quedó ` +
+        "registrado correctamente.\n\n" +
+        `• Carpeta autorizada: ${location}\n` +
+        "• Estado: Activo\n\n" +
+        "NARA registró la referencia en su base " +
+        "de datos; no creó, movió ni modificó " +
+        "archivos dentro de la carpeta."
+    );
+}
+
 function getConfirmationReply(
     result: ToolRunResult,
 ): string {
@@ -236,6 +327,14 @@ function getConfirmationReply(
                 return focusReply;
             }
 
+            const projectReply = (
+                getProjectRegisterReply(result)
+            );
+
+            if (projectReply !== null) {
+                return projectReply;
+            }
+
             return (
                 "La operación confirmada se completó " +
                 "correctamente y su resultado fue verificado."
@@ -243,6 +342,15 @@ function getConfirmationReply(
         }
 
         case "cancelled":
+            if (
+                result.tool_name === "projects.register"
+            ) {
+                return (
+                    "El registro del proyecto fue rechazado " +
+                    "y no se guardó ningún proyecto."
+                );
+            }
+
             return (
                 "La operación fue rechazada y no se ejecutó."
             );
@@ -254,6 +362,15 @@ function getConfirmationReply(
             );
 
         case "failure":
+            if (
+                result.tool_name === "projects.register"
+            ) {
+                return (
+                    "No fue posible registrar el proyecto. " +
+                    result.summary
+                );
+            }
+
             if (
                 result.tool_name === "applications.focus"
             ) {

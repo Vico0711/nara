@@ -28,11 +28,13 @@ from .tool_intent_router import (
     has_file_metadata_intent,
     has_file_read_text_intent,
     has_file_search_intent,
+    has_project_register_intent,
     requested_application_id,
     requested_file_list_arguments,
     requested_file_metadata_arguments,
     requested_file_read_text_arguments,
     requested_file_search_arguments,
+    requested_project_register_arguments,
     select_tool_names,
 )
 
@@ -67,6 +69,12 @@ FILE_METADATA_TOOL_NAME = (
 )
 
 FILE_READ_TEXT_TOOL_NAME = "files.read_text"
+
+PROJECT_REGISTER_TOOL_NAME = (
+    "projects.register"
+)
+
+
 
 FILE_READ_CONTENT_START = (
     "— INICIO DEL CONTENIDO NO CONFIABLE —"
@@ -1312,6 +1320,53 @@ def _build_application_focus_reply(
         "en primer plano."
     )
 
+def _build_project_register_reply(
+    data: dict[str, Any],
+) -> str:
+    project_name = str(
+        data.get("name")
+        or "el proyecto"
+    )
+    root_display_name = str(
+        data.get("root_display_name")
+        or data.get("root_id")
+        or "la raíz autorizada"
+    )
+    relative_path = str(
+        data.get("relative_path")
+        or ""
+    )
+
+    location = (
+        root_display_name
+        if relative_path == "."
+        else (
+            f"{root_display_name}/"
+            f"{relative_path}"
+        )
+    )
+
+    if data.get("already_registered") is True:
+        return (
+            f"El proyecto «{project_name}» ya estaba "
+            "registrado y continúa activo.\n\n"
+            f"• Carpeta autorizada: {location}\n"
+            "• Estado: Activo\n\n"
+            "No fue necesario crear otro registro. "
+            "NARA no creó, movió ni modificó archivos "
+            "dentro de la carpeta."
+        )
+
+    return (
+        f"El proyecto «{project_name}» quedó "
+        "registrado correctamente.\n\n"
+        f"• Carpeta autorizada: {location}\n"
+        "• Estado: Activo\n\n"
+        "NARA registró la referencia en su base "
+        "de datos; no creó, movió ni modificó "
+        "archivos dentro de la carpeta."
+    )
+
 def _format_file_size(
     value: Any,
 ) -> str:
@@ -2037,6 +2092,17 @@ class ConversationOrchestrator:
             )
         )
 
+        project_register_intent = (
+            has_project_register_intent(
+                latest_message.content
+            )
+        )
+        safe_project_register_arguments = (
+            requested_project_register_arguments(
+                latest_message.content
+            )
+        )
+
         selected_tool_names = select_tool_names(messages)
 
         selected_tools = _available_ollama_tools(
@@ -2047,6 +2113,24 @@ class ConversationOrchestrator:
             conversation,
             tools=selected_tools or None,
         )
+
+        if (
+            project_register_intent
+            and safe_project_register_arguments
+            is None
+        ):
+            return ChatResponse(
+                reply=(
+                    "No preparé el registro porque no "
+                    "pude identificar una única carpeta "
+                    "relativa segura dentro del "
+                    "Escritorio. Indica una ruta exacta "
+                    "sin rutas absolutas ni segmentos "
+                    "de salida."
+                ),
+                model=first_turn.model,
+                duration_ms=first_turn.duration_ms,
+            )
 
         if (
             file_read_text_intent
@@ -2114,14 +2198,33 @@ class ConversationOrchestrator:
 
         if not first_turn.tool_calls:
             if selected_tool_names:
+                if (
+                    PROJECT_REGISTER_TOOL_NAME
+                    in selected_tool_names
+                ):
+                    reply = (
+                        "Identifiqué que solicitaste "
+                        "registrar un proyecto, pero no "
+                        "pude preparar la herramienta de "
+                        "forma segura. No registraré "
+                        "ninguna carpeta sin una propuesta "
+                        "válida y confirmable."
+                    )
+                else:
+                    reply = (
+                        "Identifiqué que solicitaste una "
+                        "comprobación, pero no pude iniciar "
+                        "la herramienta de forma segura. "
+                        "No asumiré el estado de los "
+                        "componentes."
+                    )
+
                 return ChatResponse(
-                    reply=(
-                        "Identifiqué que solicitaste una comprobación, "
-                        "pero no pude iniciar la herramienta de forma "
-                        "segura. No asumiré el estado de los componentes."
-                    ),
+                    reply=reply,
                     model=first_turn.model,
-                    duration_ms=first_turn.duration_ms,
+                    duration_ms=(
+                        first_turn.duration_ms
+                    ),
                 )
 
             if not first_turn.content:
@@ -2301,6 +2404,35 @@ class ConversationOrchestrator:
                 expected_read_arguments
             )
 
+        if (
+            call.name
+            == PROJECT_REGISTER_TOOL_NAME
+        ):
+            expected_project_arguments = (
+                requested_project_register_arguments(
+                    latest_message.content
+                )
+            )
+
+            if expected_project_arguments is None:
+                return ChatResponse(
+                    reply=(
+                        "No preparé el registro porque "
+                        "no pude identificar de forma "
+                        "segura la carpeta del proyecto."
+                    ),
+                    model=first_turn.model,
+                    duration_ms=(
+                        first_turn.duration_ms
+                    ),
+                )
+
+            # El nombre, la raíz y la ruta proceden
+            # exclusivamente del router determinista.
+            proposal_arguments = (
+                expected_project_arguments
+            )
+
         try:
             proposal = ToolCallProposal(
                 tool_name=call.name,
@@ -2376,6 +2508,33 @@ class ConversationOrchestrator:
                     "ejecutarse. Puedes aprobarla o "
                     "rechazarla."
                 )
+
+            elif (
+                result.tool_name
+                == PROJECT_REGISTER_TOOL_NAME
+            ):
+                project_name = str(
+                    proposal_arguments.get(
+                        "name"
+                    )
+                    or "el proyecto"
+                )
+                relative_path = str(
+                    proposal_arguments.get(
+                        "relative_path"
+                    )
+                    or "la carpeta solicitada"
+                )
+
+                reply = (
+                    "El registro del proyecto "
+                    f"«{project_name}» para la carpeta "
+                    f"«{relative_path}» está preparado, "
+                    "pero necesita tu confirmación antes "
+                    "de guardarse en NARA. Puedes "
+                    "aprobarlo o rechazarlo."
+                )
+
             else:
                 reply = (
                     "La operación está preparada, pero "
@@ -2397,11 +2556,22 @@ class ConversationOrchestrator:
             or result.verification is None
             or not result.verification.passed
         ):
-            return ChatResponse(
-                reply=(
-                    "No pude completar la consulta solicitada. "
+            if (
+                result.tool_name
+                == PROJECT_REGISTER_TOOL_NAME
+            ):
+                reply = (
+                    "No pude registrar el proyecto. "
                     f"{result.summary}"
-                ),
+                )
+            else:
+                reply = (
+                    "No pude completar la consulta "
+                    f"solicitada. {result.summary}"
+                )
+
+            return ChatResponse(
+                reply=reply,
                 model=first_turn.model,
                 duration_ms=first_turn.duration_ms,
                 tool_activity=activity,
@@ -2492,6 +2662,19 @@ class ConversationOrchestrator:
         ):
             return ChatResponse(
                 reply=_build_file_read_text_reply(
+                    result.data
+                ),
+                model=first_turn.model,
+                duration_ms=first_turn.duration_ms,
+                tool_activity=activity,
+            )
+
+        if (
+            result.tool_name
+            == PROJECT_REGISTER_TOOL_NAME
+        ):
+            return ChatResponse(
+                reply=_build_project_register_reply(
                     result.data
                 ),
                 model=first_turn.model,

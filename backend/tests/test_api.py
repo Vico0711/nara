@@ -30,11 +30,13 @@ AVAILABLE_READ_ONLY_TOOLS = (
     "files.search",
     "files.inspect_metadata",
     "files.read_text",
+    "projects.list",
 )
 
 AVAILABLE_CONFIRMATION_TOOLS = (
     "applications.open",
     "applications.focus",
+    "projects.register",
 )
 
 AVAILABLE_TOOLS = (
@@ -440,7 +442,7 @@ def test_confirmation_endpoint_requires_session(
     "tool_name",
     AVAILABLE_CONFIRMATION_TOOLS,
 )
-def test_application_action_requires_confirmation(
+def test_low_risk_action_requires_confirmation(
     client: TestClient,
     tool_name: str,
 ) -> None:
@@ -456,15 +458,34 @@ def test_application_action_requires_confirmation(
 
     assert contract["availability"] == "available"
     assert contract["risk_level"] == "low"
-    assert contract["confirmation_mode"] == "always"
+    assert (
+        contract["confirmation_mode"]
+        == "always"
+    )
+
+    arguments_by_tool_name = {
+        "applications.open": {
+            "application_id": "notepad",
+        },
+        "applications.focus": {
+            "application_id": "notepad",
+        },
+        "projects.register": {
+            "name": "NARA",
+            "root_id": "desktop",
+            "relative_path": "nara",
+        },
+    }
 
     response = client.post(
         "/tools/supervise",
         json={
             "tool_name": tool_name,
-            "arguments": {
-                "application_id": "notepad",
-            },
+            "arguments": (
+                arguments_by_tool_name[
+                    tool_name
+                ]
+            ),
             "requested_by": "user",
             "created_at": datetime.now(
                 timezone.utc
@@ -473,7 +494,41 @@ def test_application_action_requires_confirmation(
     )
 
     assert response.status_code == 200
+
+    result = response.json()
+
+    assert result["tool_name"] == tool_name
     assert (
-        response.json()["status"]
+        result["status"]
         == "confirmation_required"
     )
+
+def test_project_register_contract_exposes_idempotent_output(
+    client: TestClient,
+) -> None:
+    response = client.get("/tools/contracts")
+
+    assert response.status_code == 200
+
+    contract = next(
+        item
+        for item in response.json()
+        if item["name"] == "projects.register"
+    )
+
+    assert contract["version"] == "0.1.1"
+
+    output_schema = contract["output_schema"]
+    properties = output_schema["properties"]
+    required = output_schema["required"]
+
+    assert properties["already_registered"] == {
+        "type": "boolean",
+    }
+    assert properties["checked_at"] == {
+        "type": "string",
+        "minLength": 1,
+    }
+    assert "already_registered" in required
+    assert "checked_at" in required
+    assert output_schema["additionalProperties"] is False

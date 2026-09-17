@@ -47,6 +47,10 @@ FILE_METADATA_TOOL_NAME = (
 
 FILE_READ_TEXT_TOOL_NAME = "files.read_text"
 
+PROJECT_REGISTER_TOOL_NAME = (
+    "projects.register"
+)
+
 SYSTEM_TARGET_MARKERS = (
     "tu estado",
     "estado de nara",
@@ -623,6 +627,75 @@ FILE_READ_TEXT_TARGET_PATTERNS = (
     FILE_READ_TEXT_DIRECT_PATTERN,
     FILE_READ_TEXT_CONTENT_PATTERN,
     FILE_READ_TEXT_QUESTION_PATTERN,
+)
+
+PROJECT_REGISTER_GUIDANCE_MARKERS = (
+    "como registrar",
+    "como puedo registrar",
+    "como se registra",
+    "como se puede registrar",
+    "explicame como registrar",
+    "instrucciones para registrar",
+    "guia para registrar",
+)
+
+
+PROJECT_REGISTER_NEGATION_PATTERNS = (
+    re.compile(
+        (
+            r"\bno\s+(?:quiero\s+)?(?:"
+            r"registrar|agregar|añadir|anadir"
+            r")\b"
+        ),
+        re.IGNORECASE,
+    ),
+    re.compile(
+        (
+            r"\bsin\s+(?:"
+            r"registrar|agregar|añadir|anadir"
+            r")\b"
+        ),
+        re.IGNORECASE,
+    ),
+)
+
+
+PROJECT_REGISTER_PATH_PATTERNS = (
+    re.compile(
+        (
+            r"\b(?:"
+            r"registra|registre|registrar|"
+            r"agrega|agregue|"
+            r"añade|anade|añadir|anadir"
+            r")\b"
+            r".*?\b"
+            r"(?:(?:la|una)\s+)?"
+            r"carpeta\s+"
+            r"(?P<path>.+?)"
+            r"\s+como\s+(?:un\s+)?"
+            r"proyecto\b"
+            r"(?:\s*,?\s*por\s+favor)?"
+            r"[.!?]*\s*$"
+        ),
+        re.IGNORECASE,
+    ),
+    re.compile(
+        (
+            r"\b(?:"
+            r"registra|registre|registrar|"
+            r"agrega|agregue|"
+            r"añade|anade|añadir|anadir"
+            r")\b"
+            r".*?\b"
+            r"como\s+(?:un\s+)?proyecto\s+"
+            r"(?:(?:la|una)\s+)?"
+            r"carpeta\s+"
+            r"(?P<path>.+?)"
+            r"(?:\s*,?\s*por\s+favor)?"
+            r"[.!?]*\s*$"
+        ),
+        re.IGNORECASE,
+    ),
 )
 
 FILE_LIST_DIRECT_ACTION_MARKERS = (
@@ -1621,6 +1694,139 @@ def requested_file_read_text_arguments(
         "relative_path": relative_path,
     }
 
+def has_project_register_intent(
+    message: str,
+) -> bool:
+    normalized = _normalize_text(message)
+
+    if _contains_any(
+        normalized,
+        PROJECT_REGISTER_GUIDANCE_MARKERS,
+    ):
+        return False
+
+    if any(
+        pattern.search(message) is not None
+        for pattern
+        in PROJECT_REGISTER_NEGATION_PATTERNS
+    ):
+        return False
+
+    matches = [
+        match
+        for pattern
+        in PROJECT_REGISTER_PATH_PATTERNS
+        for match in pattern.finditer(message)
+    ]
+
+    return len(matches) == 1
+
+
+def _requested_project_path(
+    message: str,
+) -> str | None:
+    matches = [
+        match
+        for pattern
+        in PROJECT_REGISTER_PATH_PATTERNS
+        for match in pattern.finditer(message)
+    ]
+
+    if len(matches) != 1:
+        return None
+
+    candidate = matches[0].group(
+        "path"
+    ).strip()
+
+    candidate = _strip_file_search_suffix(
+        candidate
+    )
+
+    was_quoted = (
+        bool(candidate)
+        and candidate[0] in {
+            '"',
+            "“",
+            "«",
+        }
+    )
+
+    candidate = _unwrap_file_search_quotes(
+        candidate
+    )
+
+    if candidate is None:
+        return None
+
+    normalized_candidate = _normalize_text(
+        candidate
+    )
+
+    if (
+        not was_quoted
+        and (
+            " y " in normalized_candidate
+            or " o " in normalized_candidate
+        )
+    ):
+        return None
+
+    try:
+        relative_path = normalize_relative_path(
+            candidate
+        )
+    except (
+        PermissionError,
+        ValueError,
+    ):
+        return None
+
+    if relative_path == ".":
+        return None
+
+    return relative_path
+
+
+def requested_project_register_arguments(
+    message: str,
+) -> dict[str, str] | None:
+    if not has_project_register_intent(message):
+        return None
+
+    relative_path = _requested_project_path(
+        message
+    )
+
+    if relative_path is None:
+        return None
+
+    project_name = PurePosixPath(
+        relative_path
+    ).name.strip()
+
+    if (
+        not project_name
+        or len(project_name) > 120
+    ):
+        return None
+
+    return {
+        "name": project_name,
+        "root_id": "desktop",
+        "relative_path": relative_path,
+    }
+
+
+def requests_project_register(
+    message: str,
+) -> bool:
+    return (
+        requested_project_register_arguments(
+            message
+        )
+        is not None
+    )
 
 def requests_file_read_text(
     message: str,
@@ -1803,6 +2009,9 @@ def _select_requested_tool(
 
     if requests_system_gpu(message):
         return (SYSTEM_GPU_TOOL_NAME,)
+
+    if requests_project_register(message):
+        return (PROJECT_REGISTER_TOOL_NAME,)
 
     if requests_file_read_text(message):
         return (FILE_READ_TEXT_TOOL_NAME,)

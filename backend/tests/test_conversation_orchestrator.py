@@ -39,7 +39,9 @@ FILE_METADATA_TOOL_NAME = (
     "files.inspect_metadata"
 )
 FILE_READ_TEXT_TOOL_NAME = "files.read_text"
-
+PROJECT_REGISTER_TOOL_NAME = (
+    "projects.register"
+)
 
 class FakeOllamaClient:
     def __init__(
@@ -483,6 +485,437 @@ def build_recent_errors_tool_result(
         completed_at=now,
     )
 
+def test_returns_project_registration_confirmation(
+    monkeypatch,
+) -> None:
+    now = datetime.now(timezone.utc)
+    request_id = uuid4()
+    expires_at = now + timedelta(minutes=2)
+
+    tool_call = OllamaToolCall(
+        name=PROJECT_REGISTER_TOOL_NAME,
+        arguments={
+            "name": "Proyecto alterado",
+            "root_id": "desktop",
+            "relative_path": "otra-carpeta",
+        },
+    )
+    fake_ollama = FakeOllamaClient(
+        [
+            build_turn(
+                content="",
+                duration_ms=5,
+                tool_calls=(tool_call,),
+            )
+        ]
+    )
+    fake_runtime = FakeToolRuntime(
+        ToolRunResult(
+            request_id=request_id,
+            tool_name=(
+                PROJECT_REGISTER_TOOL_NAME
+            ),
+            status=(
+                ToolRunStatus.CONFIRMATION_REQUIRED
+            ),
+            summary=(
+                "Esta herramienta requiere "
+                "confirmación."
+            ),
+            confirmation_expires_at=expires_at,
+            started_at=now,
+            completed_at=now,
+        )
+    )
+
+    monkeypatch.setattr(
+        orchestrator_module,
+        "ollama_client",
+        fake_ollama,
+    )
+    monkeypatch.setattr(
+        orchestrator_module,
+        "tool_runtime",
+        fake_runtime,
+    )
+
+    response = asyncio.run(
+        ConversationOrchestrator().chat(
+            build_message(
+                "Registra la carpeta nara "
+                "como proyecto."
+            )
+        )
+    )
+
+    assert (
+        "proyecto «nara»"
+        in response.reply
+    )
+    assert (
+        "carpeta «nara»"
+        in response.reply
+    )
+    assert "confirmación" in response.reply
+
+    assert response.tool_activity is not None
+    assert (
+        response.tool_activity.status
+        == "confirmation_required"
+    )
+    assert (
+        response.tool_activity.request_id
+        == request_id
+    )
+
+    assert len(fake_runtime.proposals) == 1
+    assert (
+        fake_runtime.proposals[0].arguments
+        == {
+            "name": "nara",
+            "root_id": "desktop",
+            "relative_path": "nara",
+        }
+    )
+    assert len(fake_ollama.calls) == 1
+
+
+def test_rejects_unsafe_project_registration(
+    monkeypatch,
+) -> None:
+    fake_ollama = FakeOllamaClient(
+        [
+            build_turn(
+                content=(
+                    "El proyecto fue registrado."
+                ),
+                duration_ms=5,
+            )
+        ]
+    )
+    fake_runtime = FakeToolRuntime()
+
+    monkeypatch.setattr(
+        orchestrator_module,
+        "ollama_client",
+        fake_ollama,
+    )
+    monkeypatch.setattr(
+        orchestrator_module,
+        "tool_runtime",
+        fake_runtime,
+    )
+
+    response = asyncio.run(
+        ConversationOrchestrator().chat(
+            build_message(
+                "Registra la carpeta "
+                r"C:\Windows\System32 "
+                "como proyecto."
+            )
+        )
+    )
+
+    assert response.reply == (
+        "No preparé el registro porque no "
+        "pude identificar una única carpeta "
+        "relativa segura dentro del "
+        "Escritorio. Indica una ruta exacta "
+        "sin rutas absolutas ni segmentos "
+        "de salida."
+    )
+    assert (
+        "El proyecto fue registrado"
+        not in response.reply
+    )
+    assert response.tool_activity is None
+    assert fake_runtime.proposals == []
+    assert len(fake_ollama.calls) == 1
+
+
+def test_does_not_claim_project_without_tool_call(
+    monkeypatch,
+) -> None:
+    fake_ollama = FakeOllamaClient(
+        [
+            build_turn(
+                content=(
+                    "El proyecto ya fue registrado."
+                ),
+                duration_ms=5,
+            )
+        ]
+    )
+    fake_runtime = FakeToolRuntime()
+
+    monkeypatch.setattr(
+        orchestrator_module,
+        "ollama_client",
+        fake_ollama,
+    )
+    monkeypatch.setattr(
+        orchestrator_module,
+        "tool_runtime",
+        fake_runtime,
+    )
+
+    response = asyncio.run(
+        ConversationOrchestrator().chat(
+            build_message(
+                "Registra la carpeta nara "
+                "como proyecto."
+            )
+        )
+    )
+
+    assert (
+        "no pude preparar la herramienta"
+        in response.reply
+    )
+    assert (
+        "El proyecto ya fue registrado"
+        not in response.reply
+    )
+    assert response.tool_activity is None
+    assert fake_runtime.proposals == []
+
+
+def test_returns_deterministic_project_registration(
+    monkeypatch,
+) -> None:
+    tool_call = OllamaToolCall(
+        name=PROJECT_REGISTER_TOOL_NAME,
+        arguments={
+            "name": "nara",
+            "root_id": "desktop",
+            "relative_path": "nara",
+        },
+    )
+    fake_ollama = FakeOllamaClient(
+        [
+            build_turn(
+                content="",
+                duration_ms=5,
+                tool_calls=(tool_call,),
+            )
+        ]
+    )
+    fake_runtime = FakeToolRuntime(
+        build_project_register_tool_result()
+    )
+
+    monkeypatch.setattr(
+        orchestrator_module,
+        "ollama_client",
+        fake_ollama,
+    )
+    monkeypatch.setattr(
+        orchestrator_module,
+        "tool_runtime",
+        fake_runtime,
+    )
+
+    response = asyncio.run(
+        ConversationOrchestrator().chat(
+            build_message(
+                "Registra la carpeta nara "
+                "como proyecto."
+            )
+        )
+    )
+
+    assert response.reply == (
+        "El proyecto «nara» quedó registrado "
+        "correctamente.\n\n"
+        "• Carpeta autorizada: "
+        "Escritorio/nara\n"
+        "• Estado: Activo\n\n"
+        "NARA registró la referencia en su base "
+        "de datos; no creó, movió ni modificó "
+        "archivos dentro de la carpeta."
+    )
+    assert response.tool_activity is not None
+    assert response.tool_activity.status == "success"
+    assert response.tool_activity.verified is True
+    assert len(fake_ollama.calls) == 1
+
+def test_returns_deterministic_already_registered_project(
+    monkeypatch,
+) -> None:
+    tool_call = OllamaToolCall(
+        name=PROJECT_REGISTER_TOOL_NAME,
+        arguments={
+            "name": "nara",
+            "root_id": "desktop",
+            "relative_path": "nara",
+        },
+    )
+    fake_ollama = FakeOllamaClient(
+        [
+            build_turn(
+                content="",
+                duration_ms=5,
+                tool_calls=(tool_call,),
+            )
+        ]
+    )
+    fake_runtime = FakeToolRuntime(
+        build_project_register_tool_result(
+            already_registered=True,
+        )
+    )
+
+    monkeypatch.setattr(
+        orchestrator_module,
+        "ollama_client",
+        fake_ollama,
+    )
+    monkeypatch.setattr(
+        orchestrator_module,
+        "tool_runtime",
+        fake_runtime,
+    )
+
+    response = asyncio.run(
+        ConversationOrchestrator().chat(
+            build_message(
+                "Registra la carpeta nara "
+                "como proyecto."
+            )
+        )
+    )
+
+    assert response.reply == (
+        "El proyecto «nara» ya estaba registrado "
+        "y continúa activo.\n\n"
+        "• Carpeta autorizada: "
+        "Escritorio/nara\n"
+        "• Estado: Activo\n\n"
+        "No fue necesario crear otro registro. "
+        "NARA no creó, movió ni modificó archivos "
+        "dentro de la carpeta."
+    )
+    assert response.tool_activity is not None
+    assert response.tool_activity.status == "success"
+    assert response.tool_activity.verified is True
+    assert len(fake_ollama.calls) == 1
+
+def test_does_not_claim_unverified_idempotent_registration(
+    monkeypatch,
+) -> None:
+    tool_call = OllamaToolCall(
+        name=PROJECT_REGISTER_TOOL_NAME,
+        arguments={
+            "name": "nara",
+            "root_id": "desktop",
+            "relative_path": "nara",
+        },
+    )
+    fake_ollama = FakeOllamaClient(
+        [
+            build_turn(
+                content="",
+                duration_ms=5,
+                tool_calls=(tool_call,),
+            )
+        ]
+    )
+    fake_runtime = FakeToolRuntime(
+        build_project_register_tool_result(
+            already_registered=True,
+            verification_passed=False,
+        )
+    )
+
+    monkeypatch.setattr(
+        orchestrator_module,
+        "ollama_client",
+        fake_ollama,
+    )
+    monkeypatch.setattr(
+        orchestrator_module,
+        "tool_runtime",
+        fake_runtime,
+    )
+
+    response = asyncio.run(
+        ConversationOrchestrator().chat(
+            build_message(
+                "Registra la carpeta nara "
+                "como proyecto."
+            )
+        )
+    )
+
+    assert response.reply == (
+        "No pude registrar el proyecto. "
+        "La herramienta terminó, pero el "
+        "resultado no pudo verificarse."
+    )
+    assert (
+        "ya estaba registrado"
+        not in response.reply
+    )
+    assert response.tool_activity is not None
+    assert response.tool_activity.status == "success"
+    assert response.tool_activity.verified is False
+    assert len(fake_ollama.calls) == 1
+
+def test_does_not_claim_failed_project_registration(
+    monkeypatch,
+) -> None:
+    tool_call = OllamaToolCall(
+        name=PROJECT_REGISTER_TOOL_NAME,
+        arguments={
+            "name": "nara",
+            "root_id": "desktop",
+            "relative_path": "nara",
+        },
+    )
+    fake_ollama = FakeOllamaClient(
+        [
+            build_turn(
+                content="",
+                duration_ms=5,
+                tool_calls=(tool_call,),
+            )
+        ]
+    )
+    fake_runtime = FakeToolRuntime(
+        build_project_register_tool_result(
+            ToolRunStatus.FAILURE
+        )
+    )
+
+    monkeypatch.setattr(
+        orchestrator_module,
+        "ollama_client",
+        fake_ollama,
+    )
+    monkeypatch.setattr(
+        orchestrator_module,
+        "tool_runtime",
+        fake_runtime,
+    )
+
+    response = asyncio.run(
+        ConversationOrchestrator().chat(
+            build_message(
+                "Registra la carpeta nara "
+                "como proyecto."
+            )
+        )
+    )
+
+    assert response.reply == (
+        "No pude registrar el proyecto. "
+        "La herramienta produjo un error "
+        "controlado."
+    )
+    assert response.tool_activity is not None
+    assert response.tool_activity.status == "failure"
+    assert len(fake_ollama.calls) == 1
+
 def build_file_list_directory_tool_result(
 ) -> ToolRunResult:
     now = datetime.now(timezone.utc)
@@ -731,6 +1164,95 @@ def build_file_read_text_tool_result(
                     "fue verificada."
                 ),
                 evidence={"verified": True},
+            )
+            if successful
+            else None
+        ),
+        started_at=now,
+        completed_at=now,
+    )
+
+def build_project_register_tool_result(
+    status: ToolRunStatus = ToolRunStatus.SUCCESS,
+    *,
+    already_registered: bool = False,
+    verification_passed: bool = True,
+) -> ToolRunResult:
+    now = datetime.now(timezone.utc)
+    successful = (
+        status == ToolRunStatus.SUCCESS
+    )
+
+    if not successful:
+        summary = (
+            "La herramienta produjo un error "
+            "controlado."
+        )
+    elif not verification_passed:
+        summary = (
+            "La herramienta terminó, pero el "
+            "resultado no pudo verificarse."
+        )
+    elif already_registered:
+        summary = (
+            "El proyecto ya estaba registrado."
+        )
+    else:
+        summary = "El proyecto fue registrado."
+
+    return ToolRunResult(
+        request_id=uuid4(),
+        tool_name=PROJECT_REGISTER_TOOL_NAME,
+        status=status,
+        summary=summary,
+        data=(
+            {
+                "registered_at": now.isoformat(),
+                "checked_at": now.isoformat(),
+                "already_registered": (
+                    already_registered
+                ),
+                "project_id": str(uuid4()),
+                "name": "nara",
+                "root_id": "desktop",
+                "root_display_name": "Escritorio",
+                "relative_path": "nara",
+                "description": None,
+                "is_active": True,
+                "created_at": now.isoformat(),
+                "updated_at": now.isoformat(),
+                "path_verified": True,
+            }
+            if successful
+            else None
+        ),
+        verification=(
+            VerificationResult(
+                passed=verification_passed,
+                summary=(
+                    "El proyecto ya registrado y su "
+                    "carpeta autorizada fueron "
+                    "verificados."
+                    if (
+                        verification_passed
+                        and already_registered
+                    )
+                    else (
+                        "El proyecto y su carpeta "
+                        "autorizada fueron verificados."
+                        if verification_passed
+                        else (
+                            "El resultado del proyecto "
+                            "no superó la verificación."
+                        )
+                    )
+                ),
+                evidence={
+                    "verified": verification_passed,
+                    "already_registered": (
+                        already_registered
+                    ),
+                },
             )
             if successful
             else None

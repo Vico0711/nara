@@ -8,6 +8,9 @@ from app.tool_intent_router import (
     FILE_METADATA_TOOL_NAME,
     FILE_READ_TEXT_TOOL_NAME,
     PROJECT_REGISTER_TOOL_NAME,
+    NOTE_CREATE_TOOL_NAME,
+    NOTE_GET_TOOL_NAME,
+    NOTE_LIST_TOOL_NAME,
     SYSTEM_DIAGNOSTICS_TOOL_NAME,
     SYSTEM_GPU_TOOL_NAME,
     SYSTEM_PROCESSES_TOOL_NAME,
@@ -19,12 +22,18 @@ from app.tool_intent_router import (
     has_file_metadata_intent,
     has_file_read_text_intent,
     has_project_register_intent,
+    has_note_create_intent,
+    has_note_get_intent,
+    has_note_list_intent,
     requested_file_search_arguments,
     requested_application_id,
     requested_file_list_arguments,
     requested_file_metadata_arguments,
     requested_file_read_text_arguments,
     requested_project_register_arguments,
+    requested_note_create_arguments,
+    requested_note_id,
+    requests_persistent_memory,
     select_tool_names,
 )
 
@@ -1734,3 +1743,190 @@ def test_rejects_multiple_project_paths() -> None:
     assert select_tool_names(
         build_messages(message)
     ) == ()
+
+def test_selects_explicit_note_creation() -> None:
+    message = (
+        "Crea una nota titulada Próximo paso "
+        "con el contenido continuar con NARA."
+    )
+
+    assert has_note_create_intent(message) is True
+    assert select_tool_names(
+        build_messages(message)
+    ) == (
+        NOTE_CREATE_TOOL_NAME,
+    )
+
+def test_extracts_exact_note_creation_arguments(
+) -> None:
+    message = (
+        "Crea una nota titulada Próximo paso "
+        "con el contenido Continuar mañana con "
+        "la integración de NARA."
+    )
+
+    assert requested_note_create_arguments(
+        message
+    ) == {
+        "title": "Próximo paso",
+        "content": (
+            "Continuar mañana con la integración "
+            "de NARA."
+        ),
+    }
+
+
+def test_extracts_exact_note_content_without_title(
+) -> None:
+    message = (
+        "Anota lo siguiente: revisar las pruebas "
+        "del orquestador."
+    )
+
+    assert requested_note_create_arguments(
+        message
+    ) == {
+        "content": (
+            "revisar las pruebas del orquestador."
+        ),
+    }
+
+def test_selects_anota_command() -> None:
+    message = (
+        "Anota lo siguiente: revisar las pruebas "
+        "del orquestador."
+    )
+
+    assert select_tool_names(
+        build_messages(message)
+    ) == (
+        NOTE_CREATE_TOOL_NAME,
+    )
+
+
+def test_ignores_note_creation_guidance() -> None:
+    message = (
+        "Explícame cómo crear una nota interna."
+    )
+
+    assert has_note_create_intent(message) is False
+    assert select_tool_names(
+        build_messages(message)
+    ) == ()
+
+
+def test_ignores_negated_note_creation() -> None:
+    message = (
+        "No quiero que guardes una nota con esto."
+    )
+
+    assert has_note_create_intent(message) is False
+    assert select_tool_names(
+        build_messages(message)
+    ) == ()
+
+
+def test_does_not_use_notes_for_memory_request(
+) -> None:
+    message = (
+        "Recuerda que prefiero trabajar por la tarde."
+    )
+    assert requests_persistent_memory(
+        message
+    ) is True
+    assert has_note_create_intent(message) is False
+    assert select_tool_names(
+        build_messages(message)
+    ) == ()
+
+
+def test_selects_note_list() -> None:
+    message = "Muéstrame mis notas guardadas."
+
+    assert has_note_list_intent(message) is True
+    assert select_tool_names(
+        build_messages(message)
+    ) == (
+        NOTE_LIST_TOOL_NAME,
+    )
+
+
+def test_selects_note_list_question() -> None:
+    message = "¿Qué notas tengo guardadas?"
+
+    assert select_tool_names(
+        build_messages(message)
+    ) == (
+        NOTE_LIST_TOOL_NAME,
+    )
+
+
+def test_ignores_note_list_guidance() -> None:
+    message = "Explícame cómo listar mis notas."
+
+    assert has_note_list_intent(message) is False
+    assert select_tool_names(
+        build_messages(message)
+    ) == ()
+
+
+def test_selects_note_get_with_identifier() -> None:
+    note_id = (
+        "11111111-1111-4111-8111-111111111111"
+    )
+    message = (
+        f"Muéstrame la nota con identificador {note_id}."
+    )
+
+    assert has_note_get_intent(message) is True
+    assert select_tool_names(
+        build_messages(message)
+    ) == (
+        NOTE_GET_TOOL_NAME,
+    )
+
+def test_extracts_requested_note_identifier(
+) -> None:
+    note_id = (
+        "AAAAAAAA-1111-4111-8111-111111111111"
+    )
+    message = f"Consulta la nota {note_id}."
+
+    assert requested_note_id(message) == (
+        "aaaaaaaa-1111-4111-8111-111111111111"
+    )
+
+def test_rejects_note_get_without_identifier(
+) -> None:
+    message = "Muéstrame una nota específica."
+
+    assert has_note_get_intent(message) is False
+    assert select_tool_names(
+        build_messages(message)
+    ) == ()
+
+
+def test_ignores_unsupported_note_deletion() -> None:
+    note_id = (
+        "11111111-1111-4111-8111-111111111111"
+    )
+    message = f"Elimina la nota {note_id}."
+
+    assert has_note_get_intent(message) is False
+    assert select_tool_names(
+        build_messages(message)
+    ) == ()
+
+
+def test_bloc_de_notas_remains_application_intent(
+) -> None:
+    message = "Abre el Bloc de notas."
+
+    assert has_note_create_intent(message) is False
+    assert has_note_list_intent(message) is False
+    assert has_note_get_intent(message) is False
+    assert select_tool_names(
+        build_messages(message)
+    ) == (
+        APPLICATION_OPEN_TOOL_NAME,
+    )

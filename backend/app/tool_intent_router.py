@@ -51,6 +51,10 @@ PROJECT_REGISTER_TOOL_NAME = (
     "projects.register"
 )
 
+NOTE_CREATE_TOOL_NAME = "notes.create"
+NOTE_LIST_TOOL_NAME = "notes.list"
+NOTE_GET_TOOL_NAME = "notes.get"
+
 SYSTEM_TARGET_MARKERS = (
     "tu estado",
     "estado de nara",
@@ -696,6 +700,185 @@ PROJECT_REGISTER_PATH_PATTERNS = (
         ),
         re.IGNORECASE,
     ),
+)
+
+NOTE_CREATE_GUIDANCE_MARKERS = (
+    "como crear una nota",
+    "como guardar una nota",
+    "como puedo crear una nota",
+    "como puedo guardar una nota",
+    "explicame como crear una nota",
+    "explicame como guardar una nota",
+    "instrucciones para crear una nota",
+    "guia para crear una nota",
+)
+
+NOTE_CREATE_ACTION_MARKERS = (
+    "crea una nota",
+    "crear una nota",
+    "guarda una nota",
+    "guardar una nota",
+    "registra una nota",
+    "registrar una nota",
+    "anota lo siguiente",
+    "anota esto",
+    "toma nota de",
+)
+
+NOTE_CREATE_NEGATION_PATTERNS = (
+    re.compile(
+        (
+            r"\bno\s+(?:quiero\s+(?:que\s+)?)?"
+            r"(?:crear|crea|crees|guardar|guarda|guardes|"
+            r"anotar|anota|anotes|registrar|registra|"
+            r"registres)\b"
+        ),
+        re.IGNORECASE,
+    ),
+    re.compile(
+        (
+            r"\bsin\s+(?:crear|guardar|anotar|registrar)"
+            r"\b"
+        ),
+        re.IGNORECASE,
+    ),
+)
+
+NOTE_CREATE_ARGUMENT_PATTERNS = (
+    re.compile(
+        (
+            r"\b(?:crea|crear|guarda|guardar|"
+            r"registra|registrar)\s+una\s+nota\s+"
+            r"(?:titulada|con\s+(?:el\s+)?"
+            r"t[ií]tulo)\s+"
+            r"(?P<title>.+?)\s+con\s+el\s+"
+            r"contenido\s+(?P<content>.+?)\s*$"
+        ),
+        re.IGNORECASE | re.DOTALL,
+    ),
+    re.compile(
+        (
+            r"\b(?:crea|crear|guarda|guardar|"
+            r"registra|registrar)\s+una\s+nota"
+            r"(?:\s+con\s+el\s+contenido\s+|"
+            r"\s*:\s*)"
+            r"(?P<content>.+?)\s*$"
+        ),
+        re.IGNORECASE | re.DOTALL,
+    ),
+    re.compile(
+        (
+            r"\b(?:anota\s+lo\s+siguiente|"
+            r"anota\s+esto|toma\s+nota\s+de)"
+            r"\s*[:,]?\s*"
+            r"(?P<content>.+?)\s*$"
+        ),
+        re.IGNORECASE | re.DOTALL,
+    ),
+)
+
+PERSISTENT_MEMORY_REQUEST_PATTERNS = (
+    re.compile(
+        (
+            r"^\s*¿?\s*"
+            r"(?:(?:puedes|podrias|podrías)\s+)?"
+            r"(?:recuerda|recordar)\s+que\b"
+        ),
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"^\s*¿?\s*no\s+olvides\s+que\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"^\s*¿?\s*guarda\s+en\s+tu\s+memoria\b",
+        re.IGNORECASE,
+    ),
+)
+
+NOTE_LIST_GUIDANCE_MARKERS = (
+    "como listar mis notas",
+    "como consultar mis notas",
+    "como puedo ver mis notas",
+    "explicame como listar las notas",
+    "instrucciones para listar notas",
+)
+
+NOTE_LIST_TARGET_MARKERS = (
+    "mis notas",
+    "las notas",
+    "notas guardadas",
+    "notas internas",
+    "lista de notas",
+    "que notas",
+    "cuales notas",
+)
+
+NOTE_LIST_ACTION_MARKERS = (
+    "lista",
+    "listar",
+    "muestra",
+    "muestrame",
+    "consulta",
+    "consultar",
+    "dame",
+    "que notas",
+    "cuales notas",
+)
+
+NOTE_LIST_NEGATION_PATTERNS = (
+    re.compile(
+        (
+            r"\bno\s+(?:quiero\s+(?:que\s+)?)?"
+            r"(?:listar|lista|listes|mostrar|muestra|"
+            r"muestres|consultar|consulta|consultes)\b"
+        ),
+        re.IGNORECASE,
+    ),
+)
+
+NOTE_GET_GUIDANCE_MARKERS = (
+    "como consultar una nota",
+    "como recuperar una nota",
+    "como puedo ver una nota",
+    "explicame como consultar una nota",
+)
+
+NOTE_GET_ACTION_MARKERS = (
+    "muestra",
+    "muestrame",
+    "consulta",
+    "consultar",
+    "lee",
+    "leer",
+    "recupera",
+    "recuperar",
+    "dame",
+    "contenido",
+    "abre",
+)
+
+NOTE_GET_NEGATION_PATTERNS = (
+    re.compile(
+        (
+            r"\bno\s+(?:quiero\s+(?:que\s+)?)?"
+            r"(?:mostrar|muestra|muestres|consultar|"
+            r"consulta|consultes|leer|lee|recuperar|"
+            r"recupera|abras|abre)\b"
+        ),
+        re.IGNORECASE,
+    ),
+)
+
+NOTE_ID_PATTERN = re.compile(
+    (
+        r"\b[0-9a-f]{8}-"
+        r"[0-9a-f]{4}-"
+        r"[0-9a-f]{4}-"
+        r"[0-9a-f]{4}-"
+        r"[0-9a-f]{12}\b"
+    ),
+    re.IGNORECASE,
 )
 
 FILE_LIST_DIRECT_ACTION_MARKERS = (
@@ -1828,6 +2011,171 @@ def requests_project_register(
         is not None
     )
 
+def has_note_create_intent(
+    message: str,
+) -> bool:
+    normalized = _normalize_text(message)
+
+    if _contains_any(
+        normalized,
+        NOTE_CREATE_GUIDANCE_MARKERS,
+    ):
+        return False
+
+    if any(
+        pattern.search(message) is not None
+        for pattern in NOTE_CREATE_NEGATION_PATTERNS
+    ):
+        return False
+
+    return any(
+        _contains_phrase(normalized, marker)
+        for marker in NOTE_CREATE_ACTION_MARKERS
+    )
+
+
+def requests_note_create(
+    message: str,
+) -> bool:
+    return has_note_create_intent(message)
+
+def requested_note_create_arguments(
+    message: str,
+) -> dict[str, str] | None:
+    if not has_note_create_intent(message):
+        return None
+
+    for pattern in NOTE_CREATE_ARGUMENT_PATTERNS:
+        match = pattern.search(message)
+
+        if match is None:
+            continue
+
+        groups = match.groupdict()
+        content = str(
+            groups.get("content") or ""
+        ).strip()
+
+        if not content:
+            return None
+
+        arguments = {
+            "content": content,
+        }
+
+        title_value = groups.get("title")
+
+        if title_value is not None:
+            title = title_value.strip()
+
+            if not title:
+                return None
+
+            arguments["title"] = title
+
+        return arguments
+
+    return None
+
+
+def requests_persistent_memory(
+    message: str,
+) -> bool:
+    return any(
+        pattern.search(message) is not None
+        for pattern
+        in PERSISTENT_MEMORY_REQUEST_PATTERNS
+    )
+
+def has_note_list_intent(
+    message: str,
+) -> bool:
+    normalized = _normalize_text(message)
+
+    if _contains_any(
+        normalized,
+        NOTE_LIST_GUIDANCE_MARKERS,
+    ):
+        return False
+
+    if any(
+        pattern.search(message) is not None
+        for pattern in NOTE_LIST_NEGATION_PATTERNS
+    ):
+        return False
+
+    has_target = any(
+        _contains_phrase(normalized, marker)
+        for marker in NOTE_LIST_TARGET_MARKERS
+    )
+    has_action = _contains_any(
+        normalized,
+        NOTE_LIST_ACTION_MARKERS,
+    )
+
+    return has_target and has_action
+
+
+def requests_note_list(
+    message: str,
+) -> bool:
+    return has_note_list_intent(message)
+
+
+def has_note_get_intent(
+    message: str,
+) -> bool:
+    normalized = _normalize_text(message)
+
+    if _contains_any(
+        normalized,
+        NOTE_GET_GUIDANCE_MARKERS,
+    ):
+        return False
+
+    if any(
+        pattern.search(message) is not None
+        for pattern in NOTE_GET_NEGATION_PATTERNS
+    ):
+        return False
+
+    has_note_target = _contains_phrase(
+        normalized,
+        "nota",
+    )
+    has_query_action = _contains_any(
+        normalized,
+        NOTE_GET_ACTION_MARKERS,
+    )
+    has_note_id = (
+        NOTE_ID_PATTERN.search(message)
+        is not None
+    )
+
+    return (
+        has_note_target
+        and has_query_action
+        and has_note_id
+    )
+
+def requested_note_id(
+    message: str,
+) -> str | None:
+    if not has_note_get_intent(message):
+        return None
+
+    match = NOTE_ID_PATTERN.search(message)
+
+    if match is None:
+        return None
+
+    return match.group(0).lower()
+
+def requests_note_get(
+    message: str,
+) -> bool:
+    return has_note_get_intent(message)
+
 def requests_file_read_text(
     message: str,
 ) -> bool:
@@ -2012,6 +2360,15 @@ def _select_requested_tool(
 
     if requests_project_register(message):
         return (PROJECT_REGISTER_TOOL_NAME,)
+
+    if requests_note_create(message):
+        return (NOTE_CREATE_TOOL_NAME,)
+
+    if requests_note_get(message):
+        return (NOTE_GET_TOOL_NAME,)
+
+    if requests_note_list(message):
+        return (NOTE_LIST_TOOL_NAME,)
 
     if requests_file_read_text(message):
         return (FILE_READ_TEXT_TOOL_NAME,)

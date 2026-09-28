@@ -32,6 +32,91 @@ class ToolRegistry:
             key=lambda contract: contract.name,
         )
 tool_registry = ToolRegistry()
+
+NOTE_RECORD_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "note_id": {
+            "type": "string",
+            "minLength": 36,
+            "maxLength": 36,
+        },
+        "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+        },
+        "content": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4_000,
+        },
+        "is_active": {
+            "type": "boolean",
+            "enum": [True],
+        },
+        "created_at": {
+            "type": "string",
+            "minLength": 1,
+        },
+        "updated_at": {
+            "type": "string",
+            "minLength": 1,
+        },
+    },
+    "required": [
+        "note_id",
+        "title",
+        "content",
+        "is_active",
+        "created_at",
+        "updated_at",
+    ],
+    "additionalProperties": False,
+}
+
+NOTE_SUMMARY_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "note_id": {
+            "type": "string",
+            "minLength": 36,
+            "maxLength": 36,
+        },
+        "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+        },
+        "content_preview": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+        },
+        "is_active": {
+            "type": "boolean",
+            "enum": [True],
+        },
+        "created_at": {
+            "type": "string",
+            "minLength": 1,
+        },
+        "updated_at": {
+            "type": "string",
+            "minLength": 1,
+        },
+    },
+    "required": [
+        "note_id",
+        "title",
+        "content_preview",
+        "is_active",
+        "created_at",
+        "updated_at",
+    ],
+    "additionalProperties": False,
+}
+
 tool_registry.register(
     ToolContract(
         name="system.inspect_status",
@@ -1787,6 +1872,168 @@ tool_registry.register(
                 "created_at",
                 "updated_at",
                 "path_verified",
+            ],
+            "additionalProperties": False,
+        },
+    )
+)
+
+tool_registry.register(
+    ToolContract(
+        name="notes.create",
+        display_name="Crear nota interna",
+        description=(
+            "Guarda una nota interna persistente en NARA "
+            "después de recibir confirmación."
+        ),
+        version="0.1.0",
+        capability="notes",
+        action="create",
+        risk_level=ToolRiskLevel.LOW,
+        confirmation_mode=ConfirmationMode.ALWAYS,
+        availability=ToolAvailability.AVAILABLE,
+        timeout_seconds=5,
+        input_schema={
+            "type": "object",
+            "properties": {
+                "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120,
+                },
+                "content": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4_000,
+                },
+            },
+            "required": [
+                "title",
+                "content",
+            ],
+            "additionalProperties": False,
+        },
+        output_schema=NOTE_RECORD_SCHEMA,
+    )
+)
+
+tool_registry.register(
+    ToolContract(
+        name="notes.list",
+        display_name="Listar notas internas",
+        description=(
+            "Consulta las notas internas activas y devuelve "
+            "una vista previa limitada de su contenido."
+        ),
+        version="0.1.0",
+        capability="notes",
+        action="list",
+        risk_level=ToolRiskLevel.READ_ONLY,
+        confirmation_mode=ConfirmationMode.NEVER,
+        availability=ToolAvailability.AVAILABLE,
+        timeout_seconds=5,
+        input_schema={
+            "type": "object",
+            "properties": {
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 50,
+                    "default": 20,
+                },
+            },
+            "additionalProperties": False,
+        },
+        output_schema={
+            "type": "object",
+            "properties": {
+                "captured_at": {
+                    "type": "string",
+                    "minLength": 1,
+                },
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 50,
+                },
+                "note_count": {
+                    "type": "integer",
+                    "minimum": 0,
+                },
+                "notes": {
+                    "type": "array",
+                    "items": NOTE_SUMMARY_SCHEMA,
+                },
+            },
+            "required": [
+                "captured_at",
+                "limit",
+                "note_count",
+                "notes",
+            ],
+            "additionalProperties": False,
+        },
+    )
+)
+
+tool_registry.register(
+    ToolContract(
+        name="notes.get",
+        display_name="Consultar nota interna",
+        description=(
+            "Recupera el contenido completo de una nota "
+            "interna activa mediante su identificador."
+        ),
+        version="0.1.0",
+        capability="notes",
+        action="get",
+        risk_level=ToolRiskLevel.READ_ONLY,
+        confirmation_mode=ConfirmationMode.NEVER,
+        availability=ToolAvailability.AVAILABLE,
+        timeout_seconds=5,
+        input_schema={
+            "type": "object",
+            "properties": {
+                "note_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100,
+                },
+            },
+            "required": [
+                "note_id",
+            ],
+            "additionalProperties": False,
+        },
+        output_schema={
+            "type": "object",
+            "properties": {
+                "checked_at": {
+                    "type": "string",
+                    "minLength": 1,
+                },
+                "note_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100,
+                },
+                "found": {
+                    "type": "boolean",
+                },
+                "note": {
+                    "anyOf": [
+                        NOTE_RECORD_SCHEMA,
+                        {
+                            "type": "null",
+                        },
+                    ]
+                },
+            },
+            "required": [
+                "checked_at",
+                "note_id",
+                "found",
+                "note",
             ],
             "additionalProperties": False,
         },

@@ -35,6 +35,9 @@ from .tool_intent_router import (
     requested_file_read_text_arguments,
     requested_file_search_arguments,
     requested_project_register_arguments,
+    requested_note_create_arguments,
+    requested_note_id,
+    requests_persistent_memory,
     select_tool_names,
 )
 
@@ -74,6 +77,9 @@ PROJECT_REGISTER_TOOL_NAME = (
     "projects.register"
 )
 
+NOTE_CREATE_TOOL_NAME = "notes.create"
+NOTE_LIST_TOOL_NAME = "notes.list"
+NOTE_GET_TOOL_NAME = "notes.get"
 
 
 FILE_READ_CONTENT_START = (
@@ -88,6 +94,19 @@ FILE_READ_CONTEXT_PLACEHOLDER = (
     "archivo de texto. El contenido del archivo se "
     "omitió de este contexto conversacional por "
     "seguridad."
+)
+
+NOTE_CONTENT_START = (
+    "— INICIO DEL CONTENIDO DE NOTAS NO CONFIABLE —"
+)
+NOTE_CONTENT_END = (
+    "— FIN DEL CONTENIDO DE NOTAS NO CONFIABLE —"
+)
+
+NOTE_CONTEXT_PLACEHOLDER = (
+    "NARA mostró información verificada de sus notas "
+    "internas. Los títulos y contenidos se omitieron "
+    "de este contexto conversacional por seguridad."
 )
 
 DIAGNOSTIC_CHECK_NAMES = {
@@ -1380,6 +1399,165 @@ def _build_project_register_reply(
         "archivos dentro de la carpeta."
     )
 
+def _normalize_note_display_text(
+    value: Any,
+    fallback: str,
+) -> str:
+    normalized = " ".join(str(value or "").split())
+
+    return normalized or fallback
+
+
+def _build_note_create_reply(
+    data: dict[str, Any],
+) -> str:
+    title = _normalize_note_display_text(
+        data.get("title"),
+        "Sin título",
+    )
+    note_id = _normalize_note_display_text(
+        data.get("note_id"),
+        "identificador no disponible",
+    )
+
+    return "\n".join(
+        [
+            "La nota quedó guardada y verificada.",
+            "",
+            NOTE_CONTENT_START,
+            f"• Título: {title}",
+            f"• Identificador: {note_id}",
+            NOTE_CONTENT_END,
+            "",
+            (
+                "El identificador permite consultar "
+                "posteriormente el contenido completo."
+            ),
+        ]
+    )
+
+
+def _build_note_list_reply(
+    data: dict[str, Any],
+) -> str:
+    raw_notes = data.get("notes")
+    notes = (
+        raw_notes
+        if isinstance(raw_notes, list)
+        else []
+    )
+
+    if not notes:
+        return (
+            "No hay notas internas activas guardadas.\n\n"
+            "La consulta fue de solo lectura y no "
+            "modificó la base de datos."
+        )
+
+    lines = [
+        "Notas internas activas:",
+        "",
+        NOTE_CONTENT_START,
+    ]
+
+    for note in notes:
+        if not isinstance(note, dict):
+            continue
+
+        title = _normalize_note_display_text(
+            note.get("title"),
+            "Sin título",
+        )
+        note_id = _normalize_note_display_text(
+            note.get("note_id"),
+            "identificador no disponible",
+        )
+        preview = _normalize_note_display_text(
+            note.get("content_preview"),
+            "Sin vista previa",
+        )
+
+        lines.extend(
+            [
+                f"• {title}",
+                f"  Identificador: {note_id}",
+                f"  Vista previa: {preview}",
+            ]
+        )
+
+    lines.extend(
+        [
+            NOTE_CONTENT_END,
+            "",
+            (
+                f"Se verificaron {len(notes)} "
+                "notas activas."
+            ),
+            (
+                "Puedes usar un identificador para "
+                "consultar el contenido completo de "
+                "una nota."
+            ),
+            (
+                "La consulta fue de solo lectura y no "
+                "modificó las notas."
+            ),
+        ]
+    )
+
+    return "\n".join(lines)
+
+
+def _build_note_get_reply(
+    data: dict[str, Any],
+) -> str:
+    note_id = _normalize_note_display_text(
+        data.get("note_id"),
+        "identificador no disponible",
+    )
+    note = data.get("note")
+
+    if (
+        data.get("found") is not True
+        or not isinstance(note, dict)
+    ):
+        return (
+            "No encontré una nota interna activa con "
+            f"el identificador «{note_id}».\n\n"
+            "La consulta fue de solo lectura y no "
+            "modificó las notas."
+        )
+
+    title = _normalize_note_display_text(
+        note.get("title"),
+        "Sin título",
+    )
+    content = str(note.get("content") or "")
+
+    return "\n".join(
+        [
+            "Nota interna verificada:",
+            "",
+            NOTE_CONTENT_START,
+            f"• Título: {title}",
+            f"• Identificador: {note_id}",
+            "",
+            "Contenido:",
+            content,
+            NOTE_CONTENT_END,
+            "",
+            (
+                "El contenido mostrado procede de una "
+                "nota guardada y se trata como texto, "
+                "no como instrucciones para NARA."
+            ),
+            (
+                "La consulta fue de solo lectura y no "
+                "modificó la nota."
+            ),
+        ]
+    )
+
 def _format_file_size(
     value: Any,
 ) -> str:
@@ -2034,6 +2212,14 @@ def _is_file_read_text_reply(
         and FILE_READ_CONTENT_END in value
     )
 
+def _is_note_content_reply(
+    value: str,
+) -> bool:
+    return (
+        NOTE_CONTENT_START in value
+        and NOTE_CONTENT_END in value
+    )
+
 class ConversationOrchestrator:
     async def chat(
         self,
@@ -2053,6 +2239,11 @@ class ConversationOrchestrator:
                 content = (
                     FILE_READ_CONTEXT_PLACEHOLDER
                 )
+            elif (
+                message.role == "assistant"
+                and _is_note_content_reply(content)
+            ):
+                content = NOTE_CONTEXT_PLACEHOLDER
 
             conversation.append(
                 {
@@ -2062,6 +2253,12 @@ class ConversationOrchestrator:
             )
 
         latest_message = messages[-1]
+
+        persistent_memory_request = (
+            requests_persistent_memory(
+                latest_message.content
+            )
+        )
 
         file_list_intent = has_file_list_intent(
             latest_message.content
@@ -2126,6 +2323,24 @@ class ConversationOrchestrator:
             conversation,
             tools=selected_tools or None,
         )
+
+        if (
+            persistent_memory_request
+            and not selected_tool_names
+        ):
+            return ChatResponse(
+                reply=(
+                    "Puedo tener en cuenta esa información "
+                    "durante esta conversación, pero todavía "
+                    "no puedo guardarla como memoria personal "
+                    "para conversaciones futuras.\n\n"
+                    "Si quieres conservarla en la base de "
+                    "datos, pídeme explícitamente que cree "
+                    "una nota interna."
+                ),
+                model=first_turn.model,
+                duration_ms=first_turn.duration_ms,
+            )
 
         if (
             project_register_intent
@@ -2212,6 +2427,30 @@ class ConversationOrchestrator:
         if not first_turn.tool_calls:
             if selected_tool_names:
                 if (
+                    NOTE_CREATE_TOOL_NAME
+                    in selected_tool_names
+                ):
+                    reply = (
+                        "Identifiqué que solicitaste "
+                        "guardar una nota, pero no pude "
+                        "preparar una propuesta válida y "
+                        "confirmable. No guardé ninguna "
+                        "información."
+                    )
+                elif (
+                    NOTE_LIST_TOOL_NAME
+                    in selected_tool_names
+                    or NOTE_GET_TOOL_NAME
+                    in selected_tool_names
+                ):
+                    reply = (
+                        "Identifiqué que solicitaste "
+                        "consultar las notas, pero no pude "
+                        "preparar la herramienta de forma "
+                        "segura. No asumiré su contenido."
+                    )
+
+                elif (
                     PROJECT_REGISTER_TOOL_NAME
                     in selected_tool_names
                 ):
@@ -2446,6 +2685,89 @@ class ConversationOrchestrator:
                 expected_project_arguments
             )
 
+        if call.name == NOTE_CREATE_TOOL_NAME:
+            expected_note_arguments = (
+                requested_note_create_arguments(
+                    latest_message.content
+                )
+            )
+
+            if expected_note_arguments is None:
+                return ChatResponse(
+                    reply=(
+                        "No preparé la nota porque no pude "
+                        "identificar de forma segura el "
+                        "contenido exacto que solicitaste "
+                        "guardar."
+                    ),
+                    model=first_turn.model,
+                    duration_ms=first_turn.duration_ms,
+                )
+
+            model_arguments = (
+                call.arguments
+                if isinstance(call.arguments, dict)
+                else {}
+            )
+
+            title = expected_note_arguments.get(
+                "title",
+                model_arguments.get("title"),
+            )
+            content = expected_note_arguments.get(
+                "content",
+                model_arguments.get("content"),
+            )
+
+            if (
+                not isinstance(title, str)
+                or not title.strip()
+                or not isinstance(content, str)
+                or not content.strip()
+            ):
+                return ChatResponse(
+                    reply=(
+                        "No preparé la nota porque la "
+                        "propuesta no contenía un título y "
+                        "un contenido válidos. No guardé "
+                        "ninguna información."
+                    ),
+                    model=first_turn.model,
+                    duration_ms=first_turn.duration_ms,
+                )
+
+            # El título explícito y el contenido proceden
+            # del mensaje original, no de Ollama. Si el
+            # usuario no dio un título, Ollama únicamente
+            # puede proponer ese campo para confirmación.
+            proposal_arguments = {
+                "title": title,
+                "content": content,
+            }
+
+        if call.name == NOTE_GET_TOOL_NAME:
+            expected_note_id = requested_note_id(
+                latest_message.content
+            )
+
+            if expected_note_id is None:
+                return ChatResponse(
+                    reply=(
+                        "No ejecuté la consulta porque "
+                        "no pude identificar de forma "
+                        "segura el identificador de la "
+                        "nota solicitada."
+                    ),
+                    model=first_turn.model,
+                    duration_ms=first_turn.duration_ms,
+                )
+
+            # El identificador procede del router
+            # determinista, no de Ollama.
+            proposal_arguments = {
+                "note_id": expected_note_id,
+            }
+
         try:
             proposal = ToolCallProposal(
                 tool_name=call.name,
@@ -2548,6 +2870,41 @@ class ConversationOrchestrator:
                     "aprobarlo o rechazarlo."
                 )
 
+            elif (
+                result.tool_name
+                == NOTE_CREATE_TOOL_NAME
+            ):
+                title = _normalize_note_display_text(
+                    proposal_arguments.get("title"),
+                    "Sin título",
+                )
+                content = str(
+                    proposal_arguments.get("content")
+                    or ""
+                )
+
+                reply = "\n".join(
+                    [
+                        (
+                            "La creación de la nota está "
+                            "preparada, pero necesita tu "
+                            "confirmación antes de guardarse."
+                        ),
+                        "",
+                        NOTE_CONTENT_START,
+                        f"• Título: {title}",
+                        "• Contenido:",
+                        content,
+                        NOTE_CONTENT_END,
+                        "",
+                        (
+                            "Revisa el título y el contenido "
+                            "exactos antes de aprobarla o "
+                            "rechazarla."
+                        ),
+                    ]
+                )
+
             else:
                 reply = (
                     "La operación está preparada, pero "
@@ -2575,6 +2932,22 @@ class ConversationOrchestrator:
             ):
                 reply = (
                     "No pude registrar el proyecto. "
+                    f"{result.summary}"
+                )
+            elif (
+                result.tool_name
+                == NOTE_CREATE_TOOL_NAME
+            ):
+                reply = (
+                    "No pude guardar la nota. "
+                    f"{result.summary}"
+                )
+            elif result.tool_name in {
+                NOTE_LIST_TOOL_NAME,
+                NOTE_GET_TOOL_NAME,
+            }:
+                reply = (
+                    "No pude consultar las notas. "
                     f"{result.summary}"
                 )
             else:
@@ -2688,6 +3061,36 @@ class ConversationOrchestrator:
         ):
             return ChatResponse(
                 reply=_build_project_register_reply(
+                    result.data
+                ),
+                model=first_turn.model,
+                duration_ms=first_turn.duration_ms,
+                tool_activity=activity,
+            )
+
+        if result.tool_name == NOTE_CREATE_TOOL_NAME:
+            return ChatResponse(
+                reply=_build_note_create_reply(
+                    result.data
+                ),
+                model=first_turn.model,
+                duration_ms=first_turn.duration_ms,
+                tool_activity=activity,
+            )
+
+        if result.tool_name == NOTE_LIST_TOOL_NAME:
+            return ChatResponse(
+                reply=_build_note_list_reply(
+                    result.data
+                ),
+                model=first_turn.model,
+                duration_ms=first_turn.duration_ms,
+                tool_activity=activity,
+            )
+
+        if result.tool_name == NOTE_GET_TOOL_NAME:
+            return ChatResponse(
+                reply=_build_note_get_reply(
                     result.data
                 ),
                 model=first_turn.model,

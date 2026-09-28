@@ -72,6 +72,19 @@ from .project_register import (
     verify_project_register,
 )
 
+from .note_create import (
+    execute_note_create,
+    verify_note_create,
+)
+from .note_list import (
+    execute_note_list,
+    verify_note_list,
+)
+from .note_get import (
+    execute_note_get,
+    verify_note_get,
+)
+
 SYSTEM_STATUS_TOOL_NAME = "system.inspect_status"
 SYSTEM_RESOURCES_TOOL_NAME = "system.inspect_resources"
 SYSTEM_GPU_TOOL_NAME = "system.inspect_gpu"
@@ -98,10 +111,16 @@ FILE_METADATA_TOOL_NAME = (
     "files.inspect_metadata"
 )
 FILE_READ_TEXT_TOOL_NAME = "files.read_text"
+
 PROJECT_LIST_TOOL_NAME = "projects.list"
+
 PROJECT_REGISTER_TOOL_NAME = (
     "projects.register"
 )
+
+NOTE_CREATE_TOOL_NAME = "notes.create"
+NOTE_LIST_TOOL_NAME = "notes.list"
+NOTE_GET_TOOL_NAME = "notes.get"
 
 def register_builtin_tools() -> None:
     if tool_executor_registry.get(
@@ -342,4 +361,52 @@ def register_builtin_tools() -> None:
         tool_verifier_registry.register(
             PROJECT_REGISTER_TOOL_NAME,
             verify_project_register,
+        )
+
+    if tool_executor_registry.get(
+        NOTE_CREATE_TOOL_NAME
+    ) is None:
+        tool_executor_registry.register(
+            NOTE_CREATE_TOOL_NAME,
+            execute_note_create,
+        )
+
+    if tool_verifier_registry.get(
+        NOTE_CREATE_TOOL_NAME
+    ) is None:
+        tool_verifier_registry.register(
+            NOTE_CREATE_TOOL_NAME,
+            verify_note_create,
+        )
+
+    if tool_executor_registry.get(
+        NOTE_LIST_TOOL_NAME
+    ) is None:
+        tool_executor_registry.register(
+            NOTE_LIST_TOOL_NAME,
+            execute_note_list,
+        )
+
+    if tool_verifier_registry.get(
+        NOTE_LIST_TOOL_NAME
+    ) is None:
+        tool_verifier_registry.register(
+            NOTE_LIST_TOOL_NAME,
+            verify_note_list,
+        )
+
+    if tool_executor_registry.get(
+        NOTE_GET_TOOL_NAME
+    ) is None:
+        tool_executor_registry.register(
+            NOTE_GET_TOOL_NAME,
+            execute_note_get,
+        )
+
+    if tool_verifier_registry.get(
+        NOTE_GET_TOOL_NAME
+    ) is None:
+        tool_verifier_registry.register(
+            NOTE_GET_TOOL_NAME,
+            verify_note_get,
         )

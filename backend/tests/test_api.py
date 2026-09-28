@@ -31,12 +31,15 @@ AVAILABLE_READ_ONLY_TOOLS = (
     "files.inspect_metadata",
     "files.read_text",
     "projects.list",
+    "notes.list",
+    "notes.get",
 )
 
 AVAILABLE_CONFIRMATION_TOOLS = (
     "applications.open",
     "applications.focus",
     "projects.register",
+    "notes.create",
 )
 
 AVAILABLE_TOOLS = (
@@ -185,6 +188,12 @@ def test_supervisor_prepares_available_read_only_tool(
         "files.read_text": {
             "root_id": "desktop",
             "relative_path": "notas.txt",
+        },
+        "notes.list": {
+            "limit": 20,
+        },
+        "notes.get": {
+            "note_id": "nota-inexistente",
         },
     }
 
@@ -474,6 +483,12 @@ def test_low_risk_action_requires_confirmation(
             "name": "NARA",
             "root_id": "desktop",
             "relative_path": "nara",
+        },
+        "notes.create": {
+            "title": "Próximo paso",
+            "content": (
+                "Continuar la integración de notas."
+            ),
         },
     }
 

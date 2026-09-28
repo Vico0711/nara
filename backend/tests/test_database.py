@@ -1,6 +1,5 @@
 import json
 import sqlite3
-
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -202,18 +201,18 @@ def test_get_recent_audit_failures_validates_arguments(
         )
 
 
-def test_initializes_project_schema(
+def test_initializes_current_schema(
     isolated_database,
 ) -> None:
     schema_version, audit_event_count = (
         database.get_database_status()
     )
 
-    assert schema_version == 2
+    assert schema_version == 3
     assert audit_event_count == 0
 
     with database.database_connection() as connection:
-        table_row = connection.execute(
+        project_table = connection.execute(
             """
             SELECT name
             FROM sqlite_master
@@ -221,12 +220,10 @@ def test_initializes_project_schema(
               AND name = 'projects'
             """
         ).fetchone()
-
-        column_rows = connection.execute(
+        project_columns = connection.execute(
             "PRAGMA table_info(projects)"
         ).fetchall()
-
-        index_row = connection.execute(
+        project_index = connection.execute(
             """
             SELECT name
             FROM sqlite_master
@@ -235,12 +232,31 @@ def test_initializes_project_schema(
             """
         ).fetchone()
 
-    assert table_row is not None
-    assert table_row["name"] == "projects"
+        note_table = connection.execute(
+            """
+            SELECT name
+            FROM sqlite_master
+            WHERE type = 'table'
+              AND name = 'notes'
+            """
+        ).fetchone()
+        note_columns = connection.execute(
+            "PRAGMA table_info(notes)"
+        ).fetchall()
+        note_index = connection.execute(
+            """
+            SELECT name
+            FROM sqlite_master
+            WHERE type = 'index'
+              AND name = 'idx_notes_active_updated_at'
+            """
+        ).fetchone()
 
+    assert project_table is not None
+    assert project_table["name"] == "projects"
     assert {
         str(row["name"])
-        for row in column_rows
+        for row in project_columns
     } == {
         "project_id",
         "name",
@@ -251,11 +267,29 @@ def test_initializes_project_schema(
         "created_at",
         "updated_at",
     }
-
-    assert index_row is not None
+    assert project_index is not None
     assert (
-        index_row["name"]
+        project_index["name"]
         == "idx_projects_active_name"
+    )
+
+    assert note_table is not None
+    assert note_table["name"] == "notes"
+    assert {
+        str(row["name"])
+        for row in note_columns
+    } == {
+        "note_id",
+        "title",
+        "content",
+        "is_active",
+        "created_at",
+        "updated_at",
+    }
+    assert note_index is not None
+    assert (
+        note_index["name"]
+        == "idx_notes_active_updated_at"
     )
 
 
@@ -354,14 +388,71 @@ def test_upgrades_version_one_database(
             SELECT name
             FROM sqlite_master
             WHERE type = 'table'
-                AND name = 'projects'
+              AND name = 'projects'
+            """
+        ).fetchone()
+        note_table = connection.execute(
+            """
+            SELECT name
+            FROM sqlite_master
+            WHERE type = 'table'
+              AND name = 'notes'
             """
         ).fetchone()
 
-    assert schema_version == 2
+    assert schema_version == 3
     assert audit_event_count == 0
     assert project_table is not None
     assert project_table["name"] == "projects"
+    assert note_table is not None
+    assert note_table["name"] == "notes"
+
+
+def test_upgrades_version_two_database(
+    isolated_database,
+) -> None:
+    project = database.create_project_record(
+        name="NARA",
+        root_id="desktop",
+        relative_path="nara",
+        description="Proyecto conservado durante la migración.",
+    )
+
+    with database.database_connection() as connection:
+        connection.execute("DROP TABLE notes")
+        connection.execute(
+            """
+            UPDATE schema_metadata
+            SET value = '2'
+            WHERE key = 'schema_version'
+            """
+        )
+
+    database.initialize_database()
+
+    schema_version, audit_event_count = (
+        database.get_database_status()
+    )
+
+    with database.database_connection() as connection:
+        note_table = connection.execute(
+            """
+            SELECT name
+            FROM sqlite_master
+            WHERE type = 'table'
+              AND name = 'notes'
+            """
+        ).fetchone()
+
+    assert schema_version == 3
+    assert audit_event_count == 0
+    assert note_table is not None
+    assert note_table["name"] == "notes"
+    assert (
+        database.get_project_record(project["project_id"])
+        == project
+    )
+
 
 def test_creates_and_gets_project_record(
     isolated_database,
@@ -454,7 +545,6 @@ def test_lists_active_projects_in_name_order(
         "Zeta",
         "Ábaco",
     ]
-
     assert len(all_projects) == 3
     assert {
         project["name"]
@@ -511,5 +601,178 @@ def test_project_record_validates_arguments(
         database.get_project_record(
             "proyecto-inexistente"
         )
+        is None
+    )
+
+
+def test_creates_and_gets_note_record(
+    isolated_database,
+) -> None:
+    created = database.create_note_record(
+        title="  Próximo paso  ",
+        content="  Implementar notes.create.  ",
+    )
+
+    assert created["note_id"]
+    assert created["title"] == "Próximo paso"
+    assert created["content"] == (
+        "Implementar notes.create."
+    )
+    assert created["is_active"] is True
+    assert created["created_at"]
+    assert created["updated_at"]
+
+    recovered = database.get_note_record(
+        created["note_id"]
+    )
+
+    assert recovered == created
+
+
+def test_lists_active_notes_by_recent_update(
+    isolated_database,
+) -> None:
+    old_note = database.create_note_record(
+        title="Nota antigua",
+        content="Contenido antiguo.",
+    )
+    inactive_note = database.create_note_record(
+        title="Nota inactiva",
+        content="Contenido inactivo.",
+    )
+    new_note = database.create_note_record(
+        title="Nota reciente",
+        content="Contenido reciente.",
+    )
+
+    with database.database_connection() as connection:
+        connection.execute(
+            """
+            UPDATE notes
+            SET updated_at = ?
+            WHERE note_id = ?
+            """,
+            (
+                "2026-09-17T00:00:00+00:00",
+                old_note["note_id"],
+            ),
+        )
+        connection.execute(
+            """
+            UPDATE notes
+            SET is_active = 0,
+                updated_at = ?
+            WHERE note_id = ?
+            """,
+            (
+                "2026-09-17T01:00:00+00:00",
+                inactive_note["note_id"],
+            ),
+        )
+        connection.execute(
+            """
+            UPDATE notes
+            SET updated_at = ?
+            WHERE note_id = ?
+            """,
+            (
+                "2026-09-17T02:00:00+00:00",
+                new_note["note_id"],
+            ),
+        )
+
+    active_notes = database.list_note_records()
+    limited_notes = database.list_note_records(
+        active_only=False,
+        limit=2,
+    )
+
+    assert [
+        note["title"]
+        for note in active_notes
+    ] == [
+        "Nota reciente",
+        "Nota antigua",
+    ]
+    assert [
+        note["title"]
+        for note in limited_notes
+    ] == [
+        "Nota reciente",
+        "Nota inactiva",
+    ]
+    assert (
+        database.get_note_record(
+            inactive_note["note_id"]
+        )
+        is None
+    )
+    assert database.get_note_record(
+        inactive_note["note_id"],
+        active_only=False,
+    )["is_active"] is False
+
+
+def test_note_record_validates_arguments(
+    isolated_database,
+) -> None:
+    with pytest.raises(
+        ValueError,
+        match="título de la nota",
+    ):
+        database.create_note_record(
+            title=" ",
+            content="Contenido válido.",
+        )
+
+    with pytest.raises(
+        ValueError,
+        match="título de la nota",
+    ):
+        database.create_note_record(
+            title="x" * 121,
+            content="Contenido válido.",
+        )
+
+    with pytest.raises(
+        ValueError,
+        match="contenido de la nota",
+    ):
+        database.create_note_record(
+            title="Título válido",
+            content=" ",
+        )
+
+    with pytest.raises(
+        ValueError,
+        match="contenido de la nota",
+    ):
+        database.create_note_record(
+            title="Título válido",
+            content="x" * 4001,
+        )
+
+    with pytest.raises(
+        ValueError,
+        match="active_only",
+    ):
+        database.list_note_records(
+            active_only=1,  # type: ignore[arg-type]
+        )
+
+    with pytest.raises(
+        ValueError,
+        match="entre 1 y 100",
+    ):
+        database.list_note_records(limit=0)
+
+    with pytest.raises(
+        ValueError,
+        match="entre 1 y 100",
+    ):
+        database.list_note_records(limit=True)
+
+    assert (
+        database.get_note_record("nota-inexistente")
         is None
     )

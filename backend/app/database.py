@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 DATABASE_FILENAME = "nara.db"
 PERSISTENT_PERMISSION_POLICIES = frozenset(
     {
@@ -21,7 +21,9 @@ MAX_PROJECT_NAME_LENGTH = 80
 MAX_PROJECT_DESCRIPTION_LENGTH = 500
 MAX_PROJECT_ROOT_ID_LENGTH = 40
 MAX_PROJECT_RELATIVE_PATH_LENGTH = 512
-
+MAX_NOTE_TITLE_LENGTH = 120
+MAX_NOTE_CONTENT_LENGTH = 4000
+MAX_NOTE_LIST_LIMIT = 100
 
 def resolve_data_directory() -> Path:
     custom_directory = os.getenv("NARA_DATA_DIR")
@@ -132,6 +134,32 @@ def initialize_database() -> None:
                     is_active,
                     name COLLATE NOCASE
                 );
+
+            CREATE TABLE IF NOT EXISTS notes (
+                note_id TEXT PRIMARY KEY,
+                title TEXT NOT NULL
+                    CHECK (
+                        length(trim(title))
+                        BETWEEN 1 AND 120
+                    ),
+                content TEXT NOT NULL
+                    CHECK (
+                        length(trim(content))
+                        BETWEEN 1 AND 4000
+                    ),
+                is_active INTEGER NOT NULL DEFAULT 1
+                    CHECK (is_active IN (0, 1)),
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_notes_active_updated_at
+                ON notes(
+                    is_active,
+                    updated_at DESC,
+                    note_id ASC
+                );
+
             """
         )
 
@@ -565,5 +593,176 @@ def list_project_records(
 
     return [
         _project_row_to_dict(row)
+        for row in rows
+    ]
+
+def _note_row_to_dict(
+    row: sqlite3.Row,
+) -> dict[str, Any]:
+    return {
+        "note_id": str(row["note_id"]),
+        "title": str(row["title"]),
+        "content": str(row["content"]),
+        "is_active": bool(row["is_active"]),
+        "created_at": str(row["created_at"]),
+        "updated_at": str(row["updated_at"]),
+    }
+
+
+def create_note_record(
+    *,
+    title: str,
+    content: str,
+) -> dict[str, Any]:
+    normalized_title = title.strip()
+    normalized_content = content.strip()
+
+    if not (
+        1
+        <= len(normalized_title)
+        <= MAX_NOTE_TITLE_LENGTH
+    ):
+        raise ValueError(
+            "El título de la nota debe tener "
+            "entre 1 y 120 caracteres."
+        )
+
+    if not (
+        1
+        <= len(normalized_content)
+        <= MAX_NOTE_CONTENT_LENGTH
+    ):
+        raise ValueError(
+            "El contenido de la nota debe tener "
+            "entre 1 y 4000 caracteres."
+        )
+
+    note_id = str(uuid4())
+    now = datetime.now(timezone.utc).isoformat()
+
+    with database_connection() as connection:
+        connection.execute(
+            """
+            INSERT INTO notes (
+                note_id,
+                title,
+                content,
+                is_active,
+                created_at,
+                updated_at
+            )
+            VALUES (?, ?, ?, 1, ?, ?)
+            """,
+            (
+                note_id,
+                normalized_title,
+                normalized_content,
+                now,
+                now,
+            ),
+        )
+
+    note = get_note_record(note_id)
+
+    if note is None:
+        raise RuntimeError(
+            "La nota fue guardada pero no pudo recuperarse."
+        )
+
+    return note
+
+
+def get_note_record(
+    note_id: str,
+    *,
+    active_only: bool = True,
+) -> dict[str, Any] | None:
+    if not isinstance(active_only, bool):
+        raise ValueError(
+            "active_only debe ser un valor booleano."
+        )
+
+    normalized_note_id = note_id.strip()
+
+    if not normalized_note_id:
+        return None
+
+    active_clause = (
+        "AND is_active = 1"
+        if active_only
+        else ""
+    )
+
+    with database_connection() as connection:
+        row = connection.execute(
+            f"""
+            SELECT
+                note_id,
+                title,
+                content,
+                is_active,
+                created_at,
+                updated_at
+            FROM notes
+            WHERE note_id = ?
+            {active_clause}
+            """,
+            (normalized_note_id,),
+        ).fetchone()
+
+    if row is None:
+        return None
+
+    return _note_row_to_dict(row)
+
+
+def list_note_records(
+    *,
+    active_only: bool = True,
+    limit: int = 50,
+) -> list[dict[str, Any]]:
+    if not isinstance(active_only, bool):
+        raise ValueError(
+            "active_only debe ser un valor booleano."
+        )
+
+    if (
+        isinstance(limit, bool)
+        or not isinstance(limit, int)
+        or not 1 <= limit <= MAX_NOTE_LIST_LIMIT
+    ):
+        raise ValueError(
+            "El límite debe ser un entero entre 1 y 100."
+        )
+
+    where_clause = (
+        "WHERE is_active = 1"
+        if active_only
+        else ""
+    )
+
+    with database_connection() as connection:
+        rows = connection.execute(
+            f"""
+            SELECT
+                note_id,
+                title,
+                content,
+                is_active,
+                created_at,
+                updated_at
+            FROM notes
+            {where_clause}
+            ORDER BY
+                updated_at DESC,
+                created_at DESC,
+                note_id ASC
+            LIMIT ?
+            """,
+            (limit,),
+        ).fetchall()
+
+    return [
+        _note_row_to_dict(row)
         for row in rows
     ]

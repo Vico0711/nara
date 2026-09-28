@@ -70,10 +70,49 @@ function isProjectRegisterData(
     );
 }
 
+interface NoteCreateData {
+    note_id: string;
+    title: string;
+    content: string;
+    is_active: boolean;
+    created_at: string;
+    updated_at: string;
+}
+
+function isNoteCreateData(
+    value: unknown,
+): value is NoteCreateData {
+    if (
+        typeof value !== "object" ||
+        value === null
+    ) {
+        return false;
+    }
+
+    const data = value as Record<string, unknown>;
+
+    return (
+        typeof data.note_id === "string" &&
+        typeof data.title === "string" &&
+        typeof data.content === "string" &&
+        data.is_active === true &&
+        typeof data.created_at === "string" &&
+        typeof data.updated_at === "string"
+    );
+}
+
 const FILE_READ_CONTEXT_PLACEHOLDER = (
     "NARA mostró el contenido verificado de un archivo "
     + "de texto. El contenido del archivo se omitió "
     + "de este contexto conversacional por seguridad."
+);
+
+const NOTE_CONTENT_START = (
+    "— INICIO DEL CONTENIDO DE NOTAS NO CONFIABLE —"
+);
+
+const NOTE_CONTENT_END = (
+    "— FIN DEL CONTENIDO DE NOTAS NO CONFIABLE —"
 );
 
 function getToolDisplayName(toolName: string): string {
@@ -120,6 +159,15 @@ function getToolDisplayName(toolName: string): string {
         case "projects.register":
             return "Registrar proyecto";
 
+        case "notes.create":
+            return "Crear nota interna";
+
+        case "notes.list":
+            return "Listar notas internas";
+
+        case "notes.get":
+            return "Consultar nota interna";
+
         default:
             return "Herramienta supervisada";
     }
@@ -131,7 +179,8 @@ function getActivityLabel(
     const isConfirmedAction = (
         activity.tool_name === "applications.open" ||
         activity.tool_name === "applications.focus" ||
-        activity.tool_name === "projects.register"
+        activity.tool_name === "projects.register" ||
+        activity.tool_name === "notes.create"
     );
 
     if (activity.status === "confirmation_required") {
@@ -159,6 +208,14 @@ function getActivityLabel(
         activity.verified
     ) {
         return "Proyecto · verificado";
+    }
+
+    if (
+        activity.tool_name === "notes.create" &&
+        activity.status === "success" &&
+        activity.verified
+    ) {
+        return "Nota · verificada";
     }
 
     if (
@@ -306,6 +363,35 @@ function getProjectRegisterReply(
     );
 }
 
+function getNoteCreateReply(
+    result: ToolRunResult,
+): string | null {
+    if (
+        result.tool_name !== "notes.create" ||
+        result.status !== "success" ||
+        result.verification?.passed !== true ||
+        !isNoteCreateData(result.data)
+    ) {
+        return null;
+    }
+
+    const data = result.data;
+
+    return [
+        "La nota quedó guardada y verificada.",
+        "",
+        NOTE_CONTENT_START,
+        `• Título: ${data.title}`,
+        `• Identificador: ${data.note_id}`,
+        NOTE_CONTENT_END,
+        "",
+        (
+            "El identificador permite consultar "
+            + "posteriormente el contenido completo."
+        ),
+    ].join("\n");
+}
+
 function getConfirmationReply(
     result: ToolRunResult,
 ): string {
@@ -335,6 +421,14 @@ function getConfirmationReply(
                 return projectReply;
             }
 
+            const noteReply = (
+                getNoteCreateReply(result)
+            );
+
+            if (noteReply !== null) {
+                return noteReply;
+            }
+
             return (
                 "La operación confirmada se completó " +
                 "correctamente y su resultado fue verificado."
@@ -348,6 +442,15 @@ function getConfirmationReply(
                 return (
                     "El registro del proyecto fue rechazado " +
                     "y no se guardó ningún proyecto."
+                );
+            }
+
+            if (
+                result.tool_name === "notes.create"
+            ) {
+                return (
+                    "La creación de la nota fue rechazada "
+                    + "y no se guardó ninguna nota."
                 );
             }
 
@@ -368,6 +471,15 @@ function getConfirmationReply(
                 return (
                     "No fue posible registrar el proyecto. " +
                     result.summary
+                );
+            }
+
+            if (
+                result.tool_name === "notes.create"
+            ) {
+                return (
+                    "No fue posible guardar la nota. "
+                    + result.summary
                 );
             }
 

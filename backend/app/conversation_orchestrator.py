@@ -504,9 +504,12 @@ def _build_application_status_reply(
         if not isinstance(application, dict):
             continue
 
+        application_id = str(
+            application.get("application_id") or ""
+        )
         display_name = str(
             application.get("display_name")
-            or application.get("application_id")
+            or application_id
             or "Aplicación desconocida"
         )
         running = application.get("running") is True
@@ -514,7 +517,17 @@ def _build_application_status_reply(
             "process_count"
         )
 
-        if running:
+        if (
+            running
+            and application_id == "file_explorer"
+        ):
+            state = (
+                "Shell de Windows activo "
+                f"({_format_process_count(process_count)}); "
+                "esto no confirma que exista una "
+                "ventana abierta"
+            )
+        elif running:
             state = (
                 "En ejecución "
                 f"({_format_process_count(process_count)})"

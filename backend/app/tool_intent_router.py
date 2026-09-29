@@ -57,6 +57,40 @@ NOTE_CREATE_TOOL_NAME = "notes.create"
 NOTE_LIST_TOOL_NAME = "notes.list"
 NOTE_GET_TOOL_NAME = "notes.get"
 
+LIFECYCLE_REST_ACTION_MARKERS = (
+    "entra en reposo",
+    "entres en reposo",
+    "ponte en reposo",
+    "ve a reposo",
+    "activa el modo reposo",
+    "inicia el modo reposo",
+    "vete a descansar",
+    "puedes descansar",
+    "podrias descansar",
+    "descansa",
+    "tomate un breake",
+)
+
+LIFECYCLE_REST_GUIDANCE_MARKERS = (
+    "como entrar en reposo",
+    "como funciona el modo reposo",
+    "que significa entrar en reposo",
+    "explicame el modo reposo",
+    "explicame como entrar en reposo",
+    "que pasa si entras en reposo",
+)
+
+LIFECYCLE_REST_NEGATION_MARKERS = (
+    "no entres en reposo",
+    "no te pongas en reposo",
+    "no vayas a reposo",
+    "no actives el modo reposo",
+    "no inicies el modo reposo",
+    "no descanses",
+    "todavia no",
+    "aun no",
+)
+
 SYSTEM_TARGET_MARKERS = (
     "tu estado",
     "estado de nara",
@@ -1099,6 +1133,47 @@ def _is_affirmative_response(message: str) -> bool:
         or normalized.startswith(f"{marker} ")
         or normalized.startswith(f"{marker},")
         for marker in AFFIRMATIVE_RESPONSE_MARKERS
+    )
+
+def requests_lifecycle_rest(
+    message: str,
+) -> bool:
+    normalized = _normalize_text(message)
+
+    if _contains_any(
+        normalized,
+        LIFECYCLE_REST_NEGATION_MARKERS,
+    ):
+        return False
+
+    if _contains_any(
+        normalized,
+        LIFECYCLE_REST_GUIDANCE_MARKERS,
+    ):
+        return False
+
+    return any(
+        _contains_phrase(
+            normalized,
+            marker,
+        )
+        for marker in LIFECYCLE_REST_ACTION_MARKERS
+    )
+
+def requests_lifecycle_rest_guidance(
+    message: str,
+) -> bool:
+    normalized_message = _normalize_text(message)
+
+    if _contains_any(
+        normalized_message,
+        LIFECYCLE_REST_NEGATION_MARKERS,
+    ):
+        return False
+
+    return _contains_any(
+        normalized_message,
+        LIFECYCLE_REST_GUIDANCE_MARKERS,
     )
 
 def requests_application_open(

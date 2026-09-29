@@ -42,11 +42,24 @@ fn read_session_token() -> Result<String, String> {
     Ok(token.to_string())
 }
 
+#[tauri::command]
+fn close_desktop_window(
+    window: tauri::WebviewWindow,
+) -> Result<(), String> {
+    window.destroy().map_err(|_| {
+        "No fue posible cerrar la ventana de NARA."
+            .to_string()
+    })
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .invoke_handler(
-            tauri::generate_handler![read_session_token]
+            tauri::generate_handler![
+                read_session_token,
+                close_desktop_window,
+            ]
         )
         .run(tauri::generate_context!())
         .expect("error al ejecutar la aplicación NARA");

@@ -22,11 +22,18 @@ import {
     type ChatToolActivity,
     type ConversationMessagePayload,
     type ToolRunResult,
+    type LifecycleStatus,
+    type LifecycleAction,
 } from "../services/naraCore";
 
 interface ConversationViewProps {
     coreConnected: boolean;
     ollamaReady: boolean;
+    lifecycleState:
+        LifecycleStatus["state"] | "unknown";
+    onLifecycleAction: (
+        action: LifecycleAction,
+    ) => Promise<void>;
 }
 
 interface ChatMessage {
@@ -577,6 +584,8 @@ function NaraPresence() {
 export function ConversationView({
     coreConnected,
     ollamaReady,
+    lifecycleState,
+    onLifecycleAction,
 }: ConversationViewProps) {
     const [messages, setMessages] = useState<ChatMessage[]>([]);
     const [draft, setDraft] = useState("");
@@ -587,6 +596,13 @@ export function ConversationView({
     ] = useState<string | null>(null);
     const messagesRef = useRef<HTMLDivElement>(null);
 
+    const hasPendingConfirmation = messages.some(
+        (message) => (
+            message.toolActivity?.status
+            === "confirmation_required"
+        ),
+    );
+
     const isBusy = (
         isThinking ||
         resolvingRequestId !== null
@@ -594,6 +610,8 @@ export function ConversationView({
     const canChat = (
         coreConnected &&
         ollamaReady &&
+        lifecycleState === "active" &&
+        !hasPendingConfirmation &&
         !isBusy
     );
 
@@ -678,6 +696,14 @@ export function ConversationView({
                     toolActivity: response.tool_activity,
                 },
             ]);
+        if (
+                response.lifecycle_action
+                !== null
+            ) {
+                await onLifecycleAction(
+                    response.lifecycle_action,
+                );
+            }
         } catch (error) {
             const content = (
                 error instanceof Error
@@ -707,6 +733,7 @@ export function ConversationView({
         approved: boolean,
     ) {
         if (
+            lifecycleState !== "active" ||
             activity.request_id === null ||
             resolvingRequestId !== null
         ) {
@@ -780,13 +807,19 @@ export function ConversationView({
 
     const placeholder = !coreConnected
         ? "Inicia el núcleo local para continuar..."
-        : !ollamaReady
-            ? "Esperando la conexión con Ollama..."
-            : isThinking
-                ? "NARA está procesando tu mensaje..."
-                : resolvingRequestId !== null
-                    ? "Resolviendo la confirmación..."
-                    : "Escribe un mensaje para NARA...";
+        : lifecycleState === "unknown"
+            ? "Comprobando el estado de NARA..."
+            : lifecycleState === "resting"
+                ? "NARA está en reposo..."
+                : !ollamaReady
+                ? "Esperando la conexión con Ollama..."
+                : hasPendingConfirmation
+                    ? "Resuelve la confirmación pendiente..."
+                    : isThinking
+                    ? "NARA está procesando tu mensaje..."
+                    : resolvingRequestId !== null
+                        ? "Resolviendo la confirmación..."
+                        : "Escribe un mensaje para NARA...";
 
     return (
         <section className="conversation-view">
@@ -927,6 +960,7 @@ export function ConversationView({
                                                         type="button"
                                                         className="reject"
                                                         disabled={
+                                                            lifecycleState !== "active" ||
                                                             resolvingRequestId
                                                             !== null
                                                         }
@@ -949,6 +983,7 @@ export function ConversationView({
                                                         type="button"
                                                         className="approve"
                                                         disabled={
+                                                            lifecycleState !== "active" ||
                                                             resolvingRequestId
                                                             !== null
                                                         }
@@ -1036,6 +1071,8 @@ export function ConversationView({
                         disabled={
                             !coreConnected ||
                             !ollamaReady ||
+                            lifecycleState !== "active" ||
+                            hasPendingConfirmation ||
                             isBusy
                         }
                         onChange={(event) => {

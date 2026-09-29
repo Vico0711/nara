@@ -152,6 +152,49 @@ def test_completes_verified_vertical_flow() -> None:
     assert result.verification is not None
     assert result.verification.passed
 
+def test_reports_active_execution_and_returns_to_idle() -> None:
+    async def scenario() -> None:
+        executor_started = asyncio.Event()
+        allow_completion = asyncio.Event()
+
+        async def waiting_executor(
+            _arguments: dict,
+        ) -> dict:
+            executor_started.set()
+            await allow_completion.wait()
+
+            return {"ok": True}
+
+        runtime = build_runtime(
+            contract=build_contract(),
+            executor=waiting_executor,
+            verifier=successful_verifier,
+        )
+
+        task = asyncio.create_task(
+            runtime.run(build_proposal())
+        )
+
+        await executor_started.wait()
+
+        active = runtime.get_activity_snapshot()
+
+        assert active.active_run_count == 1
+        assert active.pending_confirmation_count == 0
+        assert active.is_idle is False
+
+        allow_completion.set()
+
+        result = await task
+        idle = runtime.get_activity_snapshot()
+
+        assert result.status == ToolRunStatus.SUCCESS
+        assert idle.active_run_count == 0
+        assert idle.pending_confirmation_count == 0
+        assert idle.is_idle is True
+
+    asyncio.run(scenario())
+
 def test_audits_successful_verified_result() -> None:
     events = []
 
@@ -213,8 +256,12 @@ def test_stops_when_confirmation_is_required() -> None:
     )
 
     result = run(runtime)
+    activity = runtime.get_activity_snapshot()
 
     assert result.status == ToolRunStatus.CONFIRMATION_REQUIRED
+    assert activity.active_run_count == 0
+    assert activity.pending_confirmation_count == 1
+    assert activity.is_idle is False
 
 
 def test_fails_without_executor() -> None:

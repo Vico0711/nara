@@ -15,11 +15,25 @@ export interface OllamaStatus {
     model_available: boolean;
 }
 
+export interface LifecycleStatus {
+    state: "active" | "resting";
+    active_operation_count: number;
+    active_tool_run_count: number;
+    pending_confirmation_count: number;
+    is_busy: boolean;
+    can_rest: boolean;
+    can_shutdown: boolean;
+}
+
+export type LifecycleAction =
+    "enter_rest";
+
 export interface ChatResponse {
     reply: string;
     model: string;
     duration_ms: number | null;
     tool_activity: ChatToolActivity | null;
+    lifecycle_action: LifecycleAction | null;
 }
 
 export type ToolRunStatus =
@@ -282,6 +296,41 @@ function isOllamaStatus(value: unknown): value is OllamaStatus {
     );
 }
 
+function isNonNegativeInteger(
+    value: unknown,
+): value is number {
+    return (
+        typeof value === "number" &&
+        Number.isInteger(value) &&
+        value >= 0
+    );
+}
+
+
+function isLifecycleStatus(
+    value: unknown,
+): value is LifecycleStatus {
+    return (
+        isRecord(value) &&
+        (
+            value.state === "active" ||
+            value.state === "resting"
+        ) &&
+        isNonNegativeInteger(
+            value.active_operation_count,
+        ) &&
+        isNonNegativeInteger(
+            value.active_tool_run_count,
+        ) &&
+        isNonNegativeInteger(
+            value.pending_confirmation_count,
+        ) &&
+        typeof value.is_busy === "boolean" &&
+        typeof value.can_rest === "boolean" &&
+        typeof value.can_shutdown === "boolean"
+    );
+}
+
 function isChatResponse(value: unknown): value is ChatResponse {
     return (
         isRecord(value) &&
@@ -294,6 +343,10 @@ function isChatResponse(value: unknown): value is ChatResponse {
         (
             value.tool_activity === null ||
             isChatToolActivity(value.tool_activity)
+        ) &&
+        (
+            value.lifecycle_action === null ||
+            value.lifecycle_action === "enter_rest"
         )
     );
 }
@@ -655,6 +708,111 @@ export async function fetchOllamaStatus(
     }
 
     return data;
+}
+
+export async function fetchLifecycleStatus(
+    signal?: AbortSignal,
+): Promise<LifecycleStatus> {
+    const response = await authenticatedFetch(
+        `${CORE_URL}/lifecycle/status`,
+        {
+            method: "GET",
+            headers: {
+                Accept: "application/json",
+            },
+            cache: "no-store",
+            signal,
+        },
+    );
+
+    if (!response.ok) {
+        throw new Error(await readError(response));
+    }
+
+    const data: unknown = await response.json();
+
+    if (!isLifecycleStatus(data)) {
+        throw new Error(
+            "El núcleo devolvió un estado de ciclo de vida no válido",
+        );
+    }
+
+    return data;
+}
+
+async function requestLifecycleTransition(
+    action:
+        | "rest"
+        | "wake"
+        | "prepare-shutdown",
+): Promise<LifecycleStatus> {
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(
+        () => controller.abort(),
+        10_000,
+    );
+
+    try {
+        const response = await authenticatedFetch(
+            `${CORE_URL}/lifecycle/${action}`,
+            {
+                method: "POST",
+                headers: {
+                    Accept: "application/json",
+                },
+                cache: "no-store",
+                signal: controller.signal,
+            },
+        );
+
+        if (!response.ok) {
+            throw new Error(await readError(response));
+        }
+
+        const data: unknown = await response.json();
+
+        if (!isLifecycleStatus(data)) {
+            throw new Error(
+                "El núcleo devolvió una transición "
+                + "de ciclo de vida no válida",
+            );
+        }
+
+        return data;
+    } catch (error) {
+        if (
+            error instanceof DOMException &&
+            error.name === "AbortError"
+        ) {
+            throw new Error(
+                "El cambio de estado de NARA "
+                + "tardó demasiado en responder",
+            );
+        }
+
+        throw error;
+    } finally {
+        window.clearTimeout(timeoutId);
+    }
+}
+
+
+export async function enterRestMode():
+Promise<LifecycleStatus> {
+    return requestLifecycleTransition("rest");
+}
+
+
+export async function wakeFromRest():
+Promise<LifecycleStatus> {
+    return requestLifecycleTransition("wake");
+}
+
+export async function prepareShutdown():
+Promise<LifecycleStatus> {
+    return requestLifecycleTransition(
+        "prepare-shutdown",
+    );
 }
 
 export async function runSystemStatus():

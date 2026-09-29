@@ -2,6 +2,7 @@ import asyncio
 from collections.abc import Awaitable, Callable, Mapping
 from datetime import datetime, timezone
 from enum import Enum
+from threading import Lock
 from typing import Any
 from uuid import UUID
 
@@ -55,6 +56,18 @@ class ToolRunResult(BaseModel):
     started_at: datetime
     completed_at: datetime
 
+class ToolRuntimeActivity(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    active_run_count: int = Field(ge=0)
+    pending_confirmation_count: int = Field(ge=0)
+
+    @property
+    def is_idle(self) -> bool:
+        return (
+            self.active_run_count == 0
+            and self.pending_confirmation_count == 0
+        )
 
 class ToolConfirmationNotFoundError(LookupError):
     pass
@@ -144,17 +157,53 @@ class ToolRuntime:
             if confirmation_store is not None
             else ToolConfirmationStore()
         )
+        self._activity_lock = Lock()
+        self._active_run_count = 0
+
+    def get_activity_snapshot(
+        self,
+    ) -> ToolRuntimeActivity:
+        with self._activity_lock:
+            active_run_count = self._active_run_count
+
+        return ToolRuntimeActivity(
+            active_run_count=active_run_count,
+            pending_confirmation_count=(
+                self._confirmation_store.pending_count()
+            ),
+        )
 
     async def run(
         self,
         proposal: ToolCallProposal,
     ) -> ToolRunResult:
-        return await self._run(
-            proposal,
-            confirmed=False,
-        )
+        self._begin_run()
+
+        try:
+            return await self._run(
+                proposal,
+                confirmed=False,
+            )
+        finally:
+            self._end_run()
 
     async def resolve_confirmation(
+        self,
+        request_id: UUID,
+        *,
+        approved: bool,
+    ) -> ToolRunResult:
+        self._begin_run()
+
+        try:
+            return await self._resolve_confirmation(
+                request_id,
+                approved=approved,
+            )
+        finally:
+            self._end_run()
+
+    async def _resolve_confirmation(
         self,
         request_id: UUID,
         *,
@@ -255,6 +304,22 @@ class ToolRuntime:
             proposal,
             confirmed=True,
         )
+
+    def _begin_run(self) -> None:
+        with self._activity_lock:
+            self._active_run_count += 1
+
+    def _end_run(self) -> None:
+        with self._activity_lock:
+            self._active_run_count -= 1
+
+            if self._active_run_count < 0:
+                self._active_run_count = 0
+
+                raise RuntimeError(
+                    "El contador de ejecuciones activas "
+                    "quedó en un estado inválido."
+                )
 
     async def _run(
         self,

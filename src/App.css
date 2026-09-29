@@ -153,6 +153,54 @@ button {
   font-weight: 600;
 }
 
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.lifecycle-control,
+.wake-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid rgba(181, 150, 255, 0.25);
+  border-radius: 12px;
+  color: #cbbce2;
+  background: rgba(132, 89, 204, 0.1);
+  cursor: pointer;
+  transition:
+    color 160ms ease,
+    border-color 160ms ease,
+    background 160ms ease;
+}
+
+.lifecycle-control {
+  min-height: 38px;
+  padding: 8px 12px;
+  font-size: 11px;
+}
+
+.lifecycle-control:hover:not(:disabled),
+.wake-button:hover:not(:disabled) {
+  color: #f0e8ff;
+  border-color: rgba(181, 150, 255, 0.48);
+  background: rgba(132, 89, 204, 0.2);
+}
+
+.lifecycle-control:disabled,
+.wake-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.lifecycle-control.resting {
+  color: #d6b77e;
+  border-color: rgba(208, 154, 83, 0.34);
+  background: rgba(208, 154, 83, 0.08);
+}
+
 .core-state {
   display: flex;
   align-items: center;
@@ -315,6 +363,52 @@ button {
   text-align: center;
 }
 
+.rest-view {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+.rest-symbol {
+  width: 84px;
+  height: 84px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 24px;
+  border: 1px solid rgba(208, 154, 83, 0.28);
+  border-radius: 50%;
+  color: #d7b77d;
+  background:
+    radial-gradient(
+      circle,
+      rgba(208, 154, 83, 0.16),
+      rgba(25, 18, 29, 0.85) 72%
+    );
+  box-shadow: 0 0 38px rgba(208, 154, 83, 0.1);
+}
+
+.rest-view h2 {
+  margin: 9px 0 12px;
+  font-size: clamp(25px, 4vw, 36px);
+  font-weight: 600;
+}
+
+.rest-view > p:not(.assistant-name) {
+  max-width: 570px;
+  margin: 0;
+  color: #9f96aa;
+  line-height: 1.7;
+}
+
+.wake-button {
+  margin-top: 26px;
+  padding: 11px 16px;
+  font-size: 12px;
+}
+
 .placeholder-icon {
   width: 68px;
   height: 68px;
@@ -376,6 +470,10 @@ button {
   color: #78d8b5;
 }
 
+.status-list strong.resting {
+  color: #d6a866;
+}
+
 .security-notice {
   display: flex;
   gap: 12px;
@@ -397,6 +495,44 @@ button {
   color: #777080;
   font-size: 11px;
   line-height: 1.5;
+}
+
+.lifecycle-toast {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 20;
+  max-width: min(420px, calc(100vw - 48px));
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 13px 14px;
+  border: 1px solid rgba(214, 111, 117, 0.35);
+  border-radius: 14px;
+  color: #d9cbdc;
+  background: rgba(31, 18, 27, 0.97);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.32);
+  font-size: 12px;
+}
+
+.lifecycle-toast > svg {
+  color: #d98287;
+}
+
+.lifecycle-toast button {
+  display: grid;
+  place-items: center;
+  padding: 4px;
+  border-radius: 7px;
+  color: #93889b;
+  background: transparent;
+  cursor: pointer;
+}
+
+.lifecycle-toast button:hover {
+  color: #f0e8ff;
+  background: rgba(255, 255, 255, 0.06);
 }
 
 .core-state.online {
@@ -1296,6 +1432,17 @@ button {
   .confirmation-actions button {
     width: 100%;
   }
+
+  .topbar-actions {
+    gap: 8px;
+  }
+
+  .lifecycle-control {
+    width: 38px;
+    padding: 8px;
+    font-size: 0;
+  }
+
 }
 
 @media (prefers-reduced-motion: reduce) {

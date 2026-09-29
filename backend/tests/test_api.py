@@ -275,6 +275,195 @@ def test_rejects_invalid_session_token(
         "La credencial de sesión no es válida."
     )
 
+def test_reports_active_lifecycle_status(
+    client: TestClient,
+) -> None:
+    response = client.get("/lifecycle/status")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "state": "active",
+        "active_operation_count": 0,
+        "active_tool_run_count": 0,
+        "pending_confirmation_count": 0,
+        "is_busy": False,
+        "can_rest": True,
+        "can_shutdown": True,
+    }
+
+
+def test_rest_blocks_operations_until_wake(
+    client: TestClient,
+) -> None:
+    rest_response = client.post(
+        "/lifecycle/rest"
+    )
+
+    assert rest_response.status_code == 200
+    assert rest_response.json()["state"] == "resting"
+    assert rest_response.json()["can_rest"] is False
+    assert rest_response.json()["can_shutdown"] is True
+
+    chat_response = client.post(
+        "/chat",
+        json={
+            "messages": [
+                {
+                    "role": "user",
+                    "content": "Hola, NARA.",
+                }
+            ]
+        },
+    )
+
+    assert chat_response.status_code == 409
+    assert chat_response.json()["detail"] == (
+        "NARA está en reposo y no acepta "
+        "nuevas operaciones."
+    )
+
+    supervise_response = client.post(
+        "/tools/supervise",
+        json={
+            "tool_name": "system.inspect_status",
+            "arguments": {},
+            "requested_by": "user",
+            "created_at": datetime.now(
+                timezone.utc
+            ).isoformat(),
+        },
+    )
+
+    assert supervise_response.status_code == 409
+
+    contracts_response = client.get(
+        "/tools/contracts"
+    )
+
+    assert contracts_response.status_code == 200
+
+    wake_response = client.post(
+        "/lifecycle/wake"
+    )
+
+    assert wake_response.status_code == 200
+    assert wake_response.json()["state"] == "active"
+    assert wake_response.json()["can_rest"] is True
+
+
+def test_rejects_rest_while_operation_is_active(
+    client: TestClient,
+) -> None:
+    main_module.lifecycle_manager.begin_operation()
+
+    try:
+        response = client.post(
+            "/lifecycle/rest"
+        )
+    finally:
+        main_module.lifecycle_manager.end_operation()
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == (
+        "NARA no puede entrar en reposo mientras "
+        "existan operaciones o confirmaciones "
+        "pendientes."
+    )
+
+
+def test_audits_rest_and_wake(
+    client: TestClient,
+) -> None:
+    before = client.get(
+        "/database/status"
+    ).json()["audit_event_count"]
+
+    rest_response = client.post(
+        "/lifecycle/rest"
+    )
+    wake_response = client.post(
+        "/lifecycle/wake"
+    )
+
+    after = client.get(
+        "/database/status"
+    ).json()["audit_event_count"]
+
+    assert rest_response.status_code == 200
+    assert wake_response.status_code == 200
+    assert after - before == 2
+
+def test_prepares_shutdown_and_audits_it(
+    client: TestClient,
+) -> None:
+    before = client.get(
+        "/database/status"
+    ).json()["audit_event_count"]
+
+    response = client.post(
+        "/lifecycle/prepare-shutdown"
+    )
+
+    after = client.get(
+        "/database/status"
+    ).json()["audit_event_count"]
+
+    assert response.status_code == 200
+    assert response.json()["state"] == "active"
+    assert response.json()["is_busy"] is False
+    assert response.json()["can_shutdown"] is True
+    assert after - before == 1
+
+
+def test_rejects_shutdown_while_operation_is_active(
+    client: TestClient,
+) -> None:
+    main_module.lifecycle_manager.begin_operation()
+
+    try:
+        response = client.post(
+            "/lifecycle/prepare-shutdown"
+        )
+    finally:
+        main_module.lifecycle_manager.end_operation()
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == (
+        "NARA no puede prepararse para el cierre "
+        "mientras existan operaciones o "
+        "confirmaciones pendientes."
+    )
+
+@pytest.mark.parametrize(
+    (
+        "method",
+        "path",
+    ),
+    [
+        ("get", "/lifecycle/status"),
+        ("post", "/lifecycle/rest"),
+        ("post", "/lifecycle/wake"),
+        (
+            "post",
+            "/lifecycle/prepare-shutdown",
+        ),
+    ],
+)
+def test_lifecycle_endpoints_require_session(
+    client: TestClient,
+    method: str,
+    path: str,
+) -> None:
+    response = client.request(
+        method,
+        path,
+        headers={
+            "X-NARA-Session": "invalid",
+        },
+    )
+
+    assert response.status_code == 401
+
 class FakeConfirmationRuntime:
     def __init__(
         self,

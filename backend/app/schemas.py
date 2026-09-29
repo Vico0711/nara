@@ -25,6 +25,14 @@ class OllamaStatusResponse(BaseModel):
     model: str
     model_available: bool
 
+class LifecycleStatusResponse(BaseModel):
+    state: Literal["active", "resting"]
+    active_operation_count: int = Field(ge=0)
+    active_tool_run_count: int = Field(ge=0)
+    pending_confirmation_count: int = Field(ge=0)
+    is_busy: bool
+    can_rest: bool
+    can_shutdown: bool
 
 class ConversationMessage(BaseModel):
     role: Literal["user", "assistant"]
@@ -86,6 +94,9 @@ class ChatResponse(BaseModel):
     model: str
     duration_ms: int | None = None
     tool_activity: ChatToolActivity | None = None
+    lifecycle_action: (
+        Literal["enter_rest"] | None
+    ) = None
 class DatabaseStatusResponse(BaseModel):
     service: Literal["sqlite"]
     online: bool

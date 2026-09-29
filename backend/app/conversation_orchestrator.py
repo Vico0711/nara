@@ -38,6 +38,8 @@ from .tool_intent_router import (
     requested_note_create_arguments,
     requested_note_id,
     requests_persistent_memory,
+    requests_lifecycle_rest,
+    requests_lifecycle_rest_guidance,
     select_tool_names,
 )
 
@@ -2348,6 +2350,68 @@ class ConversationOrchestrator:
 
         latest_message = messages[-1]
 
+        lifecycle_rest_request = (
+            requests_lifecycle_rest(
+                latest_message.content
+            )
+        )
+
+        selected_tool_names = select_tool_names(
+            messages
+        )
+
+        lifecycle_rest_guidance_request = (
+            requests_lifecycle_rest_guidance(
+                latest_message.content
+            )
+        )
+
+        if lifecycle_rest_request:
+            if selected_tool_names:
+                return ChatResponse(
+                    reply=(
+                        "Identifiqué una solicitud de "
+                        "reposo junto con otra operación. "
+                        "Para mantener el control del ciclo "
+                        "de vida, pídeme entrar en reposo "
+                        "en un mensaje separado."
+                    ),
+                    model="nara-core",
+                    duration_ms=0,
+                )
+
+            return ChatResponse(
+                reply=(
+                    "De acuerdo, Adrián. Entraré en reposo "
+                    "ahora. Las conversaciones y "
+                    "herramientas quedarán suspendidas "
+                    "hasta que me despiertes desde la "
+                    "interfaz."
+                ),
+                model="nara-core",
+                duration_ms=0,
+                lifecycle_action="enter_rest",
+            )
+
+        if (
+            lifecycle_rest_guidance_request
+            and not selected_tool_names
+        ):
+            return ChatResponse(
+                reply=(
+                    "Para entrar en reposo, usa el botón "
+                    "«Entrar en reposo» de la parte superior "
+                    "de la ventana o escribe «NARA, entra en "
+                    "reposo».\n\n"
+                    "Durante el reposo, las conversaciones y "
+                    "herramientas quedan suspendidas. Para "
+                    "volver a activarme, usa «Despertar a NARA» "
+                    "en la pantalla de reposo."
+                ),
+                model="nara-core",
+                duration_ms=0,
+            )
+
         persistent_memory_request = (
             requests_persistent_memory(
                 latest_message.content
@@ -2406,8 +2470,6 @@ class ConversationOrchestrator:
                 latest_message.content
             )
         )
-
-        selected_tool_names = select_tool_names(messages)
 
         selected_tools = _available_ollama_tools(
             selected_tool_names

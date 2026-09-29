@@ -49,9 +49,29 @@ def test_confirmation_can_only_be_consumed_once() -> None:
 
     store.add(proposal)
 
+    assert store.pending_count() == 1
+
     assert store.consume(proposal.request_id) is not None
+    assert store.pending_count() == 0
     assert store.consume(proposal.request_id) is None
 
+def test_pending_count_removes_expired_confirmations() -> None:
+    current_time = [
+        datetime.now(timezone.utc)
+    ]
+    store = ToolConfirmationStore(
+        ttl_seconds=120,
+        clock=lambda: current_time[0],
+    )
+    proposal = build_proposal()
+
+    store.add(proposal)
+
+    assert store.pending_count() == 1
+
+    current_time[0] += timedelta(seconds=121)
+
+    assert store.pending_count() == 0
 
 def test_rejects_duplicate_pending_request() -> None:
     store = ToolConfirmationStore()

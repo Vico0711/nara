@@ -1577,6 +1577,124 @@ def test_normal_conversation_does_not_receive_tools(
     assert fake_ollama.calls[0]["tools"] is None
     assert fake_runtime.proposals == []
 
+def test_returns_deterministic_rest_action(
+    monkeypatch,
+) -> None:
+    fake_ollama = FakeOllamaClient([])
+    fake_runtime = FakeToolRuntime()
+
+    monkeypatch.setattr(
+        orchestrator_module,
+        "ollama_client",
+        fake_ollama,
+    )
+    monkeypatch.setattr(
+        orchestrator_module,
+        "tool_runtime",
+        fake_runtime,
+    )
+
+    result = asyncio.run(
+        ConversationOrchestrator().chat(
+            build_message(
+                "NARA, entra en reposo."
+            )
+        )
+    )
+
+    assert result.reply == (
+        "De acuerdo, Adrián. Entraré en reposo "
+        "ahora. Las conversaciones y "
+        "herramientas quedarán suspendidas "
+        "hasta que me despiertes desde la "
+        "interfaz."
+    )
+    assert result.model == "nara-core"
+    assert result.duration_ms == 0
+    assert result.lifecycle_action == "enter_rest"
+    assert result.tool_activity is None
+    assert fake_ollama.calls == []
+    assert fake_runtime.proposals == []
+
+
+def test_rejects_rest_combined_with_tool_request(
+    monkeypatch,
+) -> None:
+    fake_ollama = FakeOllamaClient([])
+    fake_runtime = FakeToolRuntime()
+
+    monkeypatch.setattr(
+        orchestrator_module,
+        "ollama_client",
+        fake_ollama,
+    )
+    monkeypatch.setattr(
+        orchestrator_module,
+        "tool_runtime",
+        fake_runtime,
+    )
+
+    result = asyncio.run(
+        ConversationOrchestrator().chat(
+            build_message(
+                "Entra en reposo y muéstrame "
+                "mis notas guardadas."
+            )
+        )
+    )
+
+    assert result.reply == (
+        "Identifiqué una solicitud de "
+        "reposo junto con otra operación. "
+        "Para mantener el control del ciclo "
+        "de vida, pídeme entrar en reposo "
+        "en un mensaje separado."
+    )
+    assert result.lifecycle_action is None
+    assert result.tool_activity is None
+    assert fake_ollama.calls == []
+    assert fake_runtime.proposals == []
+
+
+def test_returns_deterministic_rest_guidance(
+    monkeypatch,
+) -> None:
+    fake_ollama = FakeOllamaClient([])
+    fake_runtime = FakeToolRuntime()
+
+    monkeypatch.setattr(
+        orchestrator_module,
+        "ollama_client",
+        fake_ollama,
+    )
+    monkeypatch.setattr(
+        orchestrator_module,
+        "tool_runtime",
+        fake_runtime,
+    )
+
+    response = asyncio.run(
+        ConversationOrchestrator().chat(
+            build_message(
+                "Nara, explícame cómo entrar en reposo."
+            )
+        )
+    )
+
+    assert response.reply == (
+        "Para entrar en reposo, usa el botón "
+        "«Entrar en reposo» de la parte superior "
+        "de la ventana o escribe «NARA, entra en "
+        "reposo».\n\n"
+        "Durante el reposo, las conversaciones y "
+        "herramientas quedan suspendidas. Para "
+        "volver a activarme, usa «Despertar a NARA» "
+        "en la pantalla de reposo."
+    )
+    assert response.model == "nara-core"
+    assert response.duration_ms == 0
+    assert response.lifecycle_action is None
+    assert response.tool_activity is None
 
 def test_returns_deterministic_system_status(
     monkeypatch,

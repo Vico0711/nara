@@ -16,6 +16,13 @@ from .tools.runtime import (
 from .supervisor import ToolSupervisionResult, tool_supervisor
 from .conversation_orchestrator import conversation_orchestrator
 
+from .lifecycle import (
+    LifecycleBusyError,
+    LifecycleRestingError,
+    LifecycleSnapshot,
+    lifecycle_manager,
+)
+
 from uuid import UUID
 
 from .config import ALLOWED_ORIGINS, APP_VERSION
@@ -40,6 +47,7 @@ from .schemas import (
     ChatResponse,
     DatabaseStatusResponse,
     HealthResponse,
+    LifecycleStatusResponse,
     OllamaStatusResponse,
     ToolConfirmationRequest,
 )
@@ -50,6 +58,7 @@ register_builtin_tools()
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     initialize_database()
     session_token_manager.start_session()
+    lifecycle_manager.reset()
 
     try:
         record_audit_event(
@@ -94,6 +103,39 @@ app.add_middleware(
     ],
 )
 
+async def require_active_lifecycle() -> AsyncIterator[None]:
+    try:
+        lifecycle_manager.begin_operation()
+    except LifecycleRestingError as error:
+        raise HTTPException(
+            status_code=409,
+            detail=str(error),
+        ) from error
+
+    try:
+        yield
+    finally:
+        lifecycle_manager.end_operation()
+
+
+def build_lifecycle_response(
+    snapshot: LifecycleSnapshot,
+) -> LifecycleStatusResponse:
+    return LifecycleStatusResponse(
+        state=snapshot.state.value,
+        active_operation_count=(
+            snapshot.active_operation_count
+        ),
+        active_tool_run_count=(
+            snapshot.active_tool_run_count
+        ),
+        pending_confirmation_count=(
+            snapshot.pending_confirmation_count
+        ),
+        is_busy=snapshot.is_busy,
+        can_rest=snapshot.can_rest,
+        can_shutdown=snapshot.can_shutdown,
+    )
 
 @app.get("/health", response_model=HealthResponse)
 async def health() -> HealthResponse:
@@ -105,6 +147,61 @@ async def health() -> HealthResponse:
         timestamp=datetime.now(timezone.utc),
     )
 
+@app.get(
+    "/lifecycle/status",
+    response_model=LifecycleStatusResponse,
+    dependencies=[Depends(require_session_token)],
+)
+async def lifecycle_status() -> LifecycleStatusResponse:
+    return build_lifecycle_response(
+        lifecycle_manager.get_snapshot()
+    )
+
+
+@app.post(
+    "/lifecycle/rest",
+    response_model=LifecycleStatusResponse,
+    dependencies=[Depends(require_session_token)],
+)
+async def enter_rest() -> LifecycleStatusResponse:
+    try:
+        snapshot = lifecycle_manager.enter_rest()
+    except LifecycleBusyError as error:
+        raise HTTPException(
+            status_code=409,
+            detail=str(error),
+        ) from error
+
+    return build_lifecycle_response(snapshot)
+
+
+@app.post(
+    "/lifecycle/wake",
+    response_model=LifecycleStatusResponse,
+    dependencies=[Depends(require_session_token)],
+)
+async def wake() -> LifecycleStatusResponse:
+    return build_lifecycle_response(
+        lifecycle_manager.wake()
+    )
+
+@app.post(
+    "/lifecycle/prepare-shutdown",
+    response_model=LifecycleStatusResponse,
+    dependencies=[Depends(require_session_token)],
+)
+async def prepare_shutdown() -> LifecycleStatusResponse:
+    try:
+        snapshot = (
+            lifecycle_manager.prepare_shutdown()
+        )
+    except LifecycleBusyError as error:
+        raise HTTPException(
+            status_code=409,
+            detail=str(error),
+        ) from error
+
+    return build_lifecycle_response(snapshot)
 
 @app.get(
     "/database/status",
@@ -142,7 +239,10 @@ async def list_tool_contracts() -> list[ToolContract]:
 @app.post(
     "/tools/supervise",
     response_model=ToolSupervisionResult,
-    dependencies=[Depends(require_session_token)],
+    dependencies=[
+        Depends(require_session_token),
+        Depends(require_active_lifecycle),
+    ],
 )
 async def supervise_tool(
     proposal: ToolCallProposal,
@@ -152,7 +252,10 @@ async def supervise_tool(
 @app.post(
     "/tools/run",
     response_model=ToolRunResult,
-    dependencies=[Depends(require_session_token)],
+    dependencies=[
+        Depends(require_session_token),
+        Depends(require_active_lifecycle),
+    ],
 )
 async def run_tool(
     proposal: ToolCallProposal,
@@ -162,7 +265,10 @@ async def run_tool(
 @app.post(
     "/tools/confirmations/{request_id}",
     response_model=ToolRunResult,
-    dependencies=[Depends(require_session_token)],
+    dependencies=[
+        Depends(require_session_token),
+        Depends(require_active_lifecycle),
+    ],
 )
 async def resolve_tool_confirmation(
     request_id: UUID,
@@ -182,7 +288,10 @@ async def resolve_tool_confirmation(
 @app.post(
     "/chat",
     response_model=ChatResponse,
-    dependencies=[Depends(require_session_token)],
+    dependencies=[
+        Depends(require_session_token),
+        Depends(require_active_lifecycle),
+    ],
 )
 async def chat(request: ChatRequest) -> ChatResponse:
     try:

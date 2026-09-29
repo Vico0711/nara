@@ -91,6 +91,14 @@ class ToolConfirmationStore:
                 None,
             ) is not None
 
+    def pending_count(self) -> int:
+        now = self._now()
+
+        with self._lock:
+            self._remove_expired(now)
+
+            return len(self._pending)
+
     def clear(self) -> None:
         with self._lock:
             self._pending.clear()

@@ -36,6 +36,8 @@ from app.tool_intent_router import (
     requested_note_create_arguments,
     requested_note_id,
     requests_persistent_memory,
+    requests_lifecycle_rest,
+    requests_lifecycle_rest_guidance,
     select_tool_names,
 )
 
@@ -98,6 +100,48 @@ def test_ignores_conversational_wellbeing_question() -> None:
 
     assert selected == ()
 
+def test_detects_explicit_rest_request() -> None:
+    messages = (
+        "NARA, entra en reposo.",
+        "Ponte en reposo.",
+        "Activa el modo reposo.",
+        "Puedes descansar, NARA.",
+    )
+
+    for message in messages:
+        assert requests_lifecycle_rest(
+            message
+        ) is True
+
+        assert select_tool_names(
+            build_messages(message)
+        ) == ()
+
+
+def test_ignores_negated_rest_request() -> None:
+    messages = (
+        "No entres en reposo.",
+        "Todavía no descanses.",
+        "No actives el modo reposo.",
+    )
+
+    for message in messages:
+        assert requests_lifecycle_rest(
+            message
+        ) is False
+
+
+def test_ignores_rest_guidance() -> None:
+    messages = (
+        "Explícame cómo entrar en reposo.",
+        "¿Cómo funciona el modo reposo?",
+        "¿Qué pasa si entras en reposo?",
+    )
+
+    for message in messages:
+        assert requests_lifecycle_rest(
+            message
+        ) is False
 
 def test_selects_system_resources_for_usage_request() -> None:
     selected = select_tool_names(
@@ -1978,3 +2022,9 @@ def test_bloc_de_notas_remains_application_intent(
     ) == (
         APPLICATION_OPEN_TOOL_NAME,
     )
+
+def test_detects_rest_guidance_request() -> None:
+    message = "Nara, explícame cómo entrar en reposo."
+
+    assert requests_lifecycle_rest_guidance(message) is True
+    assert requests_lifecycle_rest(message) is False

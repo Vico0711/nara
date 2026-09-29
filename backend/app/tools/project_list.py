@@ -32,7 +32,10 @@ def _collect_project_list() -> dict[str, Any]:
 async def execute_project_list(
     arguments: dict[str, Any],
 ) -> dict[str, Any]:
-    del arguments
+    if arguments:
+        raise ValueError(
+            "projects.list no acepta argumentos."
+        )
 
     return await asyncio.to_thread(
         _collect_project_list

@@ -51,6 +51,8 @@ PROJECT_REGISTER_TOOL_NAME = (
     "projects.register"
 )
 
+PROJECT_LIST_TOOL_NAME = "projects.list"
+
 NOTE_CREATE_TOOL_NAME = "notes.create"
 NOTE_LIST_TOOL_NAME = "notes.list"
 NOTE_GET_TOOL_NAME = "notes.get"
@@ -697,6 +699,51 @@ PROJECT_REGISTER_PATH_PATTERNS = (
             r"(?P<path>.+?)"
             r"(?:\s*,?\s*por\s+favor)?"
             r"[.!?]*\s*$"
+        ),
+        re.IGNORECASE,
+    ),
+)
+
+PROJECT_LIST_GUIDANCE_MARKERS = (
+    "como listar proyectos",
+    "como listar los proyectos",
+    "como consultar proyectos",
+    "como consultar los proyectos",
+    "como puedo ver los proyectos",
+    "explicame como listar proyectos",
+    "explicame como listar los proyectos",
+    "instrucciones para listar proyectos",
+    "instrucciones para listar los proyectos",
+)
+
+PROJECT_LIST_TARGET_MARKERS = (
+    "mis proyectos",
+    "los proyectos",
+    "proyectos registrados",
+    "proyectos activos",
+    "lista de proyectos",
+    "que proyectos",
+    "cuales proyectos",
+)
+
+PROJECT_LIST_ACTION_MARKERS = (
+    "lista",
+    "listar",
+    "muestra",
+    "muestrame",
+    "consulta",
+    "consultar",
+    "dame",
+    "que proyectos",
+    "cuales proyectos",
+)
+
+PROJECT_LIST_NEGATION_PATTERNS = (
+    re.compile(
+        (
+            r"\bno\s+(?:quiero\s+(?:que\s+)?)?"
+            r"(?:listar|lista|listes|mostrar|muestra|"
+            r"muestres|consultar|consulta|consultes)\b"
         ),
         re.IGNORECASE,
     ),
@@ -2011,6 +2058,42 @@ def requests_project_register(
         is not None
     )
 
+def has_project_list_intent(
+    message: str,
+) -> bool:
+    normalized = _normalize_text(message)
+
+    if _contains_any(
+        normalized,
+        PROJECT_LIST_GUIDANCE_MARKERS,
+    ):
+        return False
+
+    if any(
+        pattern.search(message) is not None
+        for pattern
+        in PROJECT_LIST_NEGATION_PATTERNS
+    ):
+        return False
+
+    has_target = any(
+        _contains_phrase(normalized, marker)
+        for marker
+        in PROJECT_LIST_TARGET_MARKERS
+    )
+    has_action = _contains_any(
+        normalized,
+        PROJECT_LIST_ACTION_MARKERS,
+    )
+
+    return has_target and has_action
+
+
+def requests_project_list(
+    message: str,
+) -> bool:
+    return has_project_list_intent(message)
+
 def has_note_create_intent(
     message: str,
 ) -> bool:
@@ -2360,6 +2443,9 @@ def _select_requested_tool(
 
     if requests_project_register(message):
         return (PROJECT_REGISTER_TOOL_NAME,)
+
+    if requests_project_list(message):
+        return (PROJECT_LIST_TOOL_NAME,)
 
     if requests_note_create(message):
         return (NOTE_CREATE_TOOL_NAME,)

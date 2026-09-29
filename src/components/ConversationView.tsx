@@ -159,6 +159,9 @@ function getToolDisplayName(toolName: string): string {
         case "projects.register":
             return "Registrar proyecto";
 
+        case "projects.list":
+            return "Listar proyectos";
+
         case "notes.create":
             return "Crear nota interna";
 

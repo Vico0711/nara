@@ -77,6 +77,8 @@ PROJECT_REGISTER_TOOL_NAME = (
     "projects.register"
 )
 
+PROJECT_LIST_TOOL_NAME = "projects.list"
+
 NOTE_CREATE_TOOL_NAME = "notes.create"
 NOTE_LIST_TOOL_NAME = "notes.list"
 NOTE_GET_TOOL_NAME = "notes.get"
@@ -1399,6 +1401,98 @@ def _build_project_register_reply(
         "archivos dentro de la carpeta."
     )
 
+def _build_project_list_reply(
+    data: dict[str, Any],
+) -> str:
+    raw_projects = data.get("projects")
+    projects = (
+        [
+            project
+            for project in raw_projects
+            if isinstance(project, dict)
+        ]
+        if isinstance(raw_projects, list)
+        else []
+    )
+
+    if not projects:
+        return (
+            "No hay proyectos activos registrados "
+            "en NARA.\n\n"
+            "La consulta fue de solo lectura y no "
+            "modificó el registro de proyectos."
+        )
+
+    lines = [
+        "Proyectos activos registrados:",
+        "",
+    ]
+
+    for project in projects:
+        name = (
+            " ".join(
+                str(
+                    project.get("name")
+                    or "Sin nombre"
+                ).split()
+            )
+            or "Sin nombre"
+        )
+        project_id = str(
+            project.get("project_id")
+            or "identificador no disponible"
+        )
+        root_id = str(
+            project.get("root_id")
+            or ""
+        )
+        relative_path = str(
+            project.get("relative_path")
+            or ""
+        )
+        root_display_name = (
+            "Escritorio"
+            if root_id == "desktop"
+            else (
+                root_id
+                or "Raíz no disponible"
+            )
+        )
+        location = (
+            f"{root_display_name}/"
+            f"{relative_path}"
+        ).rstrip("/")
+
+        lines.extend(
+            [
+                f"• {name}",
+                f"  Identificador: {project_id}",
+                f"  Carpeta autorizada: {location}",
+            ]
+        )
+
+    project_label = (
+        "proyecto activo"
+        if len(projects) == 1
+        else "proyectos activos"
+    )
+
+    lines.extend(
+        [
+            "",
+            (
+                f"Se verificaron {len(projects)} "
+                f"{project_label}."
+            ),
+            (
+                "La consulta fue de solo lectura y no "
+                "modificó el registro de proyectos."
+            ),
+        ]
+    )
+
+    return "\n".join(lines)
+
 def _normalize_note_display_text(
     value: Any,
     fallback: str,
@@ -2449,7 +2543,17 @@ class ConversationOrchestrator:
                         "preparar la herramienta de forma "
                         "segura. No asumiré su contenido."
                     )
-
+                elif (
+                    PROJECT_LIST_TOOL_NAME
+                    in selected_tool_names
+                ):
+                    reply = (
+                        "Identifiqué que solicitaste "
+                        "consultar los proyectos, pero no "
+                        "pude preparar la herramienta de "
+                        "forma segura. No asumiré cuáles "
+                        "proyectos están registrados."
+                    )
                 elif (
                     PROJECT_REGISTER_TOOL_NAME
                     in selected_tool_names
@@ -2684,6 +2788,15 @@ class ConversationOrchestrator:
             proposal_arguments = (
                 expected_project_arguments
             )
+
+        if call.name in {
+            PROJECT_LIST_TOOL_NAME,
+            NOTE_LIST_TOOL_NAME,
+        }:
+            # Estos listados usan sus valores seguros
+            # predeterminados. No se aceptan argumentos
+            # adicionales inventados por Ollama.
+            proposal_arguments = {}
 
         if call.name == NOTE_CREATE_TOOL_NAME:
             expected_note_arguments = (
@@ -2936,6 +3049,14 @@ class ConversationOrchestrator:
                 )
             elif (
                 result.tool_name
+                == PROJECT_LIST_TOOL_NAME
+            ):
+                reply = (
+                    "No pude consultar los proyectos. "
+                    f"{result.summary}"
+                )
+            elif (
+                result.tool_name
                 == NOTE_CREATE_TOOL_NAME
             ):
                 reply = (
@@ -3048,6 +3169,16 @@ class ConversationOrchestrator:
         ):
             return ChatResponse(
                 reply=_build_file_read_text_reply(
+                    result.data
+                ),
+                model=first_turn.model,
+                duration_ms=first_turn.duration_ms,
+                tool_activity=activity,
+            )
+
+        if result.tool_name == PROJECT_LIST_TOOL_NAME:
+            return ChatResponse(
+                reply=_build_project_list_reply(
                     result.data
                 ),
                 model=first_turn.model,

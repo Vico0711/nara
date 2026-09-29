@@ -1,4 +1,5 @@
 import asyncio
+import pytest
 
 from datetime import datetime, timedelta, timezone
 
@@ -91,6 +92,13 @@ def test_collects_active_projects(
     assert result["project_count"] == 2
     assert result["projects"] == projects
 
+def test_rejects_unexpected_arguments() -> None:
+    with pytest.raises(ValueError):
+        asyncio.run(
+            project_list.execute_project_list(
+                {"unexpected": True}
+            )
+        )
 
 def test_verifier_accepts_consistent_project_list(
     monkeypatch,

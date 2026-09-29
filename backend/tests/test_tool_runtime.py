@@ -152,6 +152,45 @@ def test_completes_verified_vertical_flow() -> None:
     assert result.verification is not None
     assert result.verification.passed
 
+def test_audits_successful_verified_result() -> None:
+    events = []
+
+    def audit_writer(
+        event_type,
+        outcome,
+        source,
+        details,
+    ) -> None:
+        events.append(
+            {
+                "event_type": event_type,
+                "outcome": outcome,
+                "source": source,
+                "details": dict(details or {}),
+            }
+        )
+
+    runtime = build_runtime(
+        contract=build_contract(),
+        executor=successful_executor,
+        verifier=successful_verifier,
+        audit_writer=audit_writer,
+    )
+
+    result = run(runtime)
+
+    assert result.status == ToolRunStatus.SUCCESS
+    assert len(events) == 1
+    assert events[0]["event_type"] == (
+        "tool.runtime_completed"
+    )
+    assert events[0]["outcome"] == "success"
+    assert events[0]["source"] == "tool_runtime"
+    assert events[0]["details"]["tool_name"] == (
+        TOOL_NAME
+    )
+    assert events[0]["details"]["status"] == "success"
+    assert events[0]["details"]["verified"] is True
 
 def test_rejects_unknown_tool() -> None:
     runtime = build_runtime()

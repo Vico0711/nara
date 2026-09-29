@@ -42,6 +42,7 @@ FILE_READ_TEXT_TOOL_NAME = "files.read_text"
 PROJECT_REGISTER_TOOL_NAME = (
     "projects.register"
 )
+PROJECT_LIST_TOOL_NAME = "projects.list"
 
 NOTE_CREATE_TOOL_NAME = "notes.create"
 NOTE_LIST_TOOL_NAME = "notes.list"
@@ -1268,6 +1269,144 @@ def build_project_register_tool_result(
         started_at=now,
         completed_at=now,
     )
+
+def build_project_list_tool_result(
+    *,
+    empty: bool = False,
+) -> ToolRunResult:
+    now = datetime.now(timezone.utc)
+    projects = (
+        []
+        if empty
+        else [
+            {
+                "project_id": (
+                    "11111111-1111-4111-"
+                    "8111-111111111111"
+                ),
+                "name": "nara",
+                "root_id": "desktop",
+                "relative_path": "nara",
+                "description": None,
+                "is_active": True,
+                "created_at": now.isoformat(),
+                "updated_at": now.isoformat(),
+            }
+        ]
+    )
+
+    return ToolRunResult(
+        request_id=uuid4(),
+        tool_name=PROJECT_LIST_TOOL_NAME,
+        status=ToolRunStatus.SUCCESS,
+        summary="El listado fue obtenido.",
+        data={
+            "captured_at": now.isoformat(),
+            "project_count": len(projects),
+            "projects": projects,
+        },
+        verification=VerificationResult(
+            passed=True,
+            summary=(
+                "El listado de proyectos fue "
+                "verificado."
+            ),
+            evidence={"verified": True},
+        ),
+        started_at=now,
+        completed_at=now,
+    )
+
+def test_returns_deterministic_project_list(
+    monkeypatch,
+) -> None:
+    tool_call = OllamaToolCall(
+        name=PROJECT_LIST_TOOL_NAME,
+        arguments={
+            "unexpected": True,
+        },
+    )
+    fake_ollama = FakeOllamaClient(
+        [
+            build_turn(
+                content="",
+                duration_ms=5,
+                tool_calls=(tool_call,),
+            )
+        ]
+    )
+    fake_runtime = FakeToolRuntime(
+        build_project_list_tool_result()
+    )
+
+    monkeypatch.setattr(
+        orchestrator_module,
+        "ollama_client",
+        fake_ollama,
+    )
+    monkeypatch.setattr(
+        orchestrator_module,
+        "tool_runtime",
+        fake_runtime,
+    )
+
+    response = asyncio.run(
+        ConversationOrchestrator().chat(
+            build_message(
+                "Muéstrame los proyectos registrados."
+            )
+        )
+    )
+
+    assert "Proyectos activos registrados:" in response.reply
+    assert "nara" in response.reply
+    assert "Escritorio/nara" in response.reply
+    assert fake_runtime.proposals[0].arguments == {}
+    assert response.tool_activity is not None
+    assert response.tool_activity.verified is True
+    assert len(fake_ollama.calls) == 1
+
+def test_does_not_invent_project_list_without_tool_call(
+    monkeypatch,
+) -> None:
+    fake_ollama = FakeOllamaClient(
+        [
+            build_turn(
+                content=(
+                    "No hay proyectos registrados."
+                ),
+                duration_ms=5,
+            )
+        ]
+    )
+    fake_runtime = FakeToolRuntime()
+
+    monkeypatch.setattr(
+        orchestrator_module,
+        "ollama_client",
+        fake_ollama,
+    )
+    monkeypatch.setattr(
+        orchestrator_module,
+        "tool_runtime",
+        fake_runtime,
+    )
+
+    response = asyncio.run(
+        ConversationOrchestrator().chat(
+            build_message(
+                "Muéstrame los proyectos registrados."
+            )
+        )
+    )
+
+    assert "no pude preparar la herramienta" in (
+        response.reply
+    )
+    assert "No hay proyectos registrados." not in (
+        response.reply
+    )
+    assert fake_runtime.proposals == []
 
 def build_note_record() -> dict[str, Any]:
     now = datetime.now(timezone.utc).isoformat()
@@ -4206,7 +4345,9 @@ def test_returns_deterministic_note_list(
 ) -> None:
     tool_call = OllamaToolCall(
         name=NOTE_LIST_TOOL_NAME,
-        arguments={"limit": 20},
+        arguments={
+            "unexpected": True,
+        },
     )
     fake_ollama = FakeOllamaClient(
         [
@@ -4235,7 +4376,8 @@ def test_returns_deterministic_note_list(
     response = asyncio.run(
         ConversationOrchestrator().chat(
             build_message(
-                "Muéstrame mis notas guardadas."
+                "Por ahora no, muéstrame mis "
+                "notas guardadas."
             )
         )
     )
@@ -4249,6 +4391,7 @@ def test_returns_deterministic_note_list(
     )
     assert response.tool_activity is not None
     assert response.tool_activity.verified is True
+    assert fake_runtime.proposals[0].arguments == {}
     assert len(fake_ollama.calls) == 1
 
 

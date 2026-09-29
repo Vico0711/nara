@@ -8,6 +8,7 @@ from app.tool_intent_router import (
     FILE_METADATA_TOOL_NAME,
     FILE_READ_TEXT_TOOL_NAME,
     PROJECT_REGISTER_TOOL_NAME,
+    PROJECT_LIST_TOOL_NAME,
     NOTE_CREATE_TOOL_NAME,
     NOTE_GET_TOOL_NAME,
     NOTE_LIST_TOOL_NAME,
@@ -22,6 +23,7 @@ from app.tool_intent_router import (
     has_file_metadata_intent,
     has_file_read_text_intent,
     has_project_register_intent,
+    has_project_list_intent,
     has_note_create_intent,
     has_note_get_intent,
     has_note_list_intent,
@@ -1677,6 +1679,38 @@ def test_ignores_negated_project_registration(
         build_messages(message)
     ) == ()
 
+def test_selects_project_list() -> None:
+    message = "Muéstrame los proyectos registrados."
+
+    assert has_project_list_intent(message) is True
+    assert select_tool_names(
+        build_messages(message)
+    ) == (
+        PROJECT_LIST_TOOL_NAME,
+    )
+
+
+def test_ignores_project_list_guidance() -> None:
+    message = (
+        "Explícame cómo listar los proyectos "
+        "registrados."
+    )
+
+    assert has_project_list_intent(message) is False
+    assert select_tool_names(
+        build_messages(message)
+    ) == ()
+
+
+def test_ignores_negated_project_list() -> None:
+    message = (
+        "No muestres los proyectos registrados."
+    )
+
+    assert has_project_list_intent(message) is False
+    assert select_tool_names(
+        build_messages(message)
+    ) == ()
 
 def test_rejects_absolute_project_path() -> None:
     message = (
@@ -1842,6 +1876,20 @@ def test_does_not_use_notes_for_memory_request(
 
 def test_selects_note_list() -> None:
     message = "Muéstrame mis notas guardadas."
+
+    assert has_note_list_intent(message) is True
+    assert select_tool_names(
+        build_messages(message)
+    ) == (
+        NOTE_LIST_TOOL_NAME,
+    )
+
+def test_selects_note_list_after_conversational_reply(
+) -> None:
+    message = (
+        "Por ahora no, muéstrame mis notas "
+        "guardadas."
+    )
 
     assert has_note_list_intent(message) is True
     assert select_tool_names(

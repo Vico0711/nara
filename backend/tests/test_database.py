@@ -208,7 +208,7 @@ def test_initializes_current_schema(
         database.get_database_status()
     )
 
-    assert schema_version == 4
+    assert schema_version == 5
     assert audit_event_count == 0
 
     with database.database_connection() as connection:
@@ -400,7 +400,7 @@ def test_upgrades_version_one_database(
             """
         ).fetchone()
 
-    assert schema_version == 4
+    assert schema_version == 5
     assert audit_event_count == 0
     assert project_table is not None
     assert project_table["name"] == "projects"
@@ -444,7 +444,7 @@ def test_upgrades_version_two_database(
             """
         ).fetchone()
 
-    assert schema_version == 4
+    assert schema_version == 5
     assert audit_event_count == 0
     assert note_table is not None
     assert note_table["name"] == "notes"

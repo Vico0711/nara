@@ -4,10 +4,22 @@ from .. import database
 from .models import (
     MemoryConfirmationStatus,
     MemoryCreatedBy,
+    MemoryLifecycleEventRecord,
     MemoryRecord,
     MemoryScopeType,
     MemorySensitivity,
     MemoryType,
+    MemoryVersionRecord,
+)
+from .errors import MemoryNotFoundError
+from .lifecycle import (
+    deactivate_memory_record,
+    list_memory_lifecycle_events,
+    restore_memory_record,
+)
+from .revisions import (
+    correct_memory_record,
+    list_memory_versions,
 )
 from .store import (
     MAX_MEMORY_LIST_LIMIT,
@@ -251,3 +263,118 @@ def list_contextual_memory_records(
     )
 
     return memories[:limit]
+
+def _require_contextual_memory_access(
+    memory_id: str,
+    *,
+    project_context_id: str | None,
+) -> MemoryRecord:
+    memory = get_contextual_memory_record(
+        memory_id,
+        project_context_id=project_context_id,
+        active_only=False,
+        include_expired=True,
+    )
+
+    if memory is None:
+        raise MemoryNotFoundError(
+            "La memoria no existe o no está "
+            "disponible en el contexto actual."
+        )
+
+    return memory
+
+
+def correct_contextual_memory_record(
+    memory_id: str,
+    *,
+    reason: str,
+    project_context_id: str | None = None,
+    summary: str | None = None,
+    content: str | None = None,
+    created_by: MemoryCreatedBy | str = "user",
+) -> MemoryRecord:
+    _require_contextual_memory_access(
+        memory_id,
+        project_context_id=project_context_id,
+    )
+
+    return correct_memory_record(
+        memory_id,
+        summary=summary,
+        content=content,
+        reason=reason,
+        created_by=created_by,
+    )
+
+
+def deactivate_contextual_memory_record(
+    memory_id: str,
+    *,
+    reason: str,
+    project_context_id: str | None = None,
+    created_by: MemoryCreatedBy | str = "user",
+) -> MemoryRecord:
+    _require_contextual_memory_access(
+        memory_id,
+        project_context_id=project_context_id,
+    )
+
+    return deactivate_memory_record(
+        memory_id,
+        reason=reason,
+        created_by=created_by,
+    )
+
+
+def restore_contextual_memory_record(
+    memory_id: str,
+    *,
+    reason: str,
+    project_context_id: str | None = None,
+    created_by: MemoryCreatedBy | str = "user",
+) -> MemoryRecord:
+    _require_contextual_memory_access(
+        memory_id,
+        project_context_id=project_context_id,
+    )
+
+    return restore_memory_record(
+        memory_id,
+        reason=reason,
+        created_by=created_by,
+    )
+
+
+def list_contextual_memory_versions(
+    memory_id: str,
+    *,
+    project_context_id: str | None = None,
+    limit: int = 50,
+) -> list[MemoryVersionRecord]:
+    _require_contextual_memory_access(
+        memory_id,
+        project_context_id=project_context_id,
+    )
+
+    return list_memory_versions(
+        memory_id,
+        limit=limit,
+    )
+
+
+def list_contextual_memory_lifecycle_events(
+    memory_id: str,
+    *,
+    project_context_id: str | None = None,
+    limit: int = 50,
+) -> list[MemoryLifecycleEventRecord]:
+    _require_contextual_memory_access(
+        memory_id,
+        project_context_id=project_context_id,
+    )
+
+    return list_memory_lifecycle_events(
+        memory_id,
+        limit=limit,
+    )

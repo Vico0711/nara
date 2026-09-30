@@ -29,6 +29,11 @@ MemoryChangeKind = Literal[
     "consolidated",
 ]
 
+MemoryLifecycleEventType = Literal[
+    "deactivated",
+    "restored",
+]
+
 MemoryCreatedBy = Literal[
     "user",
     "nara",
@@ -60,3 +65,21 @@ class MemoryRecord(TypedDict):
     change_reason: str | None
     created_by: MemoryCreatedBy
     version_created_at: str
+
+class MemoryVersionRecord(TypedDict):
+    memory_id: str
+    version_number: int
+    summary: str
+    content: str
+    change_kind: MemoryChangeKind
+    change_reason: str | None
+    created_by: MemoryCreatedBy
+    created_at: str
+
+class MemoryLifecycleEventRecord(TypedDict):
+    event_id: str
+    memory_id: str
+    event_type: MemoryLifecycleEventType
+    reason: str
+    created_by: MemoryCreatedBy
+    created_at: str

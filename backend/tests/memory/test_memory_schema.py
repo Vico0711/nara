@@ -250,7 +250,7 @@ def test_upgrades_version_three_database(
             """
         ).fetchall()
 
-    assert schema_version == 4
+    assert schema_version == 5
     assert len(memory_tables) == 3
     assert (
         database.get_project_record(

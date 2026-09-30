@@ -214,5 +214,41 @@ def initialize_memory_schema(
             relation_type,
             source_memory_id
         );
+
+        CREATE TABLE IF NOT EXISTS memory_lifecycle_events (
+            event_id TEXT PRIMARY KEY,
+            memory_id TEXT NOT NULL,
+            event_type TEXT NOT NULL
+                CHECK (
+                    event_type IN (
+                        'deactivated',
+                        'restored'
+                    )
+                ),
+            reason TEXT NOT NULL
+                CHECK (
+                    length(reason) BETWEEN 1 AND 500
+                ),
+            created_by TEXT NOT NULL
+                CHECK (
+                    created_by IN (
+                        'user',
+                        'nara',
+                        'system'
+                    )
+                ),
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (memory_id)
+                REFERENCES memories(memory_id)
+                ON DELETE CASCADE
+        );
+
+        CREATE INDEX IF NOT EXISTS
+            idx_memory_lifecycle_memory_created
+            ON memory_lifecycle_events(
+                memory_id,
+                created_at DESC
+            );
+
         """
     )

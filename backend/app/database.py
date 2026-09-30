@@ -7,8 +7,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
+from .memory.schema import (
+    initialize_memory_schema,
+)
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 DATABASE_FILENAME = "nara.db"
 PERSISTENT_PERMISSION_POLICIES = frozenset(
     {
@@ -162,6 +165,8 @@ def initialize_database() -> None:
 
             """
         )
+
+        initialize_memory_schema(connection)
 
         connection.execute(
             """

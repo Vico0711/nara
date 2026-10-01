@@ -40,6 +40,12 @@ MemoryCreatedBy = Literal[
     "system",
 ]
 
+MemoryRetrievalMethod = Literal[
+    "lexical",
+    "vector",
+    "hybrid",
+]
+
 
 class MemoryRecord(TypedDict):
     memory_id: str
@@ -82,4 +88,21 @@ class MemoryLifecycleEventRecord(TypedDict):
     event_type: MemoryLifecycleEventType
     reason: str
     created_by: MemoryCreatedBy
+    created_at: str
+
+class MemoryRetrievalResult(TypedDict):
+    memory: MemoryRecord
+    relevance_score: float
+    matched_terms: list[str]
+    retrieval_method: MemoryRetrievalMethod
+    vector_similarity: float | None
+
+class MemoryEmbeddingRecord(TypedDict):
+    memory_id: str
+    version_number: int
+    provider: str
+    model: str
+    dimensions: int
+    vector: tuple[float, ...]
+    content_hash: str
     created_at: str

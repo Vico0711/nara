@@ -250,5 +250,54 @@ def initialize_memory_schema(
                 created_at DESC
             );
 
+        CREATE TABLE IF NOT EXISTS memory_embeddings (
+            memory_id TEXT NOT NULL,
+            version_number INTEGER NOT NULL
+                CHECK (version_number >= 1),
+            provider TEXT NOT NULL
+                CHECK (
+                    length(trim(provider))
+                    BETWEEN 1 AND 40
+                ),
+            model TEXT NOT NULL
+                CHECK (
+                    length(trim(model))
+                    BETWEEN 1 AND 120
+                ),
+            dimensions INTEGER NOT NULL
+                CHECK (
+                    dimensions BETWEEN 1 AND 8192
+                ),
+            vector_json TEXT NOT NULL
+                CHECK (length(vector_json) >= 3),
+            content_hash TEXT NOT NULL
+                CHECK (length(content_hash) = 64),
+            created_at TEXT NOT NULL,
+            PRIMARY KEY (
+                memory_id,
+                version_number,
+                provider,
+                model
+            ),
+            FOREIGN KEY (
+                memory_id,
+                version_number
+            )
+                REFERENCES memory_versions(
+                    memory_id,
+                    version_number
+                )
+                ON DELETE CASCADE
+        );
+
+        CREATE INDEX IF NOT EXISTS
+            idx_memory_embeddings_provider_model
+            ON memory_embeddings(
+                provider,
+                model,
+                memory_id,
+                version_number
+            );
+
         """
     )

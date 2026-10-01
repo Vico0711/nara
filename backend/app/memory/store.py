@@ -646,6 +646,7 @@ def list_memory_records(
     active_only: bool = True,
     include_expired: bool = False,
     limit: int = 50,
+    offset: int = 0,
 ) -> list[MemoryRecord]:
     normalized_active_only = _validate_boolean(
         active_only,
@@ -667,6 +668,18 @@ def list_memory_records(
         raise ValueError(
             "limit debe ser un entero entre 1 y 100."
         )
+
+    if (
+        isinstance(offset, bool)
+        or not isinstance(offset, int)
+        or offset < 0
+    ):
+        raise ValueError(
+            "offset debe ser un entero mayor "
+            "o igual a 0."
+        )
+
+    normalized_offset = offset
 
     normalized_memory_type = None
 
@@ -780,7 +793,12 @@ def list_memory_records(
             "WHERE " + " AND ".join(clauses)
         )
 
-    parameters.append(limit)
+    parameters.extend(
+        (
+            limit,
+            normalized_offset,
+        )
+    )
 
     with database.database_connection() as connection:
         rows = connection.execute(
@@ -792,6 +810,7 @@ def list_memory_records(
                 m.created_at DESC,
                 m.memory_id ASC
             LIMIT ?
+            OFFSET ?
             """,
             parameters,
         ).fetchall()

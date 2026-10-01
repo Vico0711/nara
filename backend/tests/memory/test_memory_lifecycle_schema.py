@@ -158,7 +158,7 @@ def test_upgrades_version_four_database(
             (memory["memory_id"],),
         ).fetchone()
 
-    assert schema_version == 5
+    assert schema_version == 6
     assert lifecycle_table is not None
     assert preserved_memory is not None
     assert preserved_version is not None

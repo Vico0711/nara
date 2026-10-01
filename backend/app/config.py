@@ -519,8 +519,10 @@ AUTHORIZED_FILE_ROOTS = (
 class Settings:
     ollama_base_url: str
     ollama_model: str
+    ollama_embedding_model: str
     status_timeout_seconds: float = 3.0
     chat_timeout_seconds: float = 120.0
+    embedding_timeout_seconds: float = 30.0
 
 
 def validate_ollama_url(value: str) -> str:
@@ -605,9 +607,25 @@ def load_settings(
             "NARA_OLLAMA_MODEL contiene un nombre inválido."
         )
 
+    ollama_embedding_model = source.get(
+        "NARA_OLLAMA_EMBEDDING_MODEL",
+        "qwen3-embedding:0.6b",
+    ).strip()
+
+    if not MODEL_NAME_PATTERN.fullmatch(
+        ollama_embedding_model
+    ):
+        raise ValueError(
+            "NARA_OLLAMA_EMBEDDING_MODEL contiene "
+            "un nombre inválido."
+        )
+
     return Settings(
         ollama_base_url=ollama_base_url,
         ollama_model=ollama_model,
+        ollama_embedding_model=(
+            ollama_embedding_model
+        ),
     )
 
 

@@ -11,7 +11,7 @@ from .memory.schema import (
     initialize_memory_schema,
 )
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 DATABASE_FILENAME = "nara.db"
 PERSISTENT_PERMISSION_POLICIES = frozenset(
     {

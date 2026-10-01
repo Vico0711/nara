@@ -4,6 +4,10 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from .memory.conversation_context import (
+    memory_conversation_context_service,
+)
+
 from .ollama_client import OllamaError, OllamaTurn, ollama_client
 from .schemas import (
     ChatResponse,
@@ -2474,6 +2478,33 @@ class ConversationOrchestrator:
         selected_tools = _available_ollama_tools(
             selected_tool_names
         )
+
+        if (
+            not selected_tool_names
+            and not persistent_memory_request
+        ):
+            memory_context = await (
+                memory_conversation_context_service
+                .build(
+                    latest_message.content
+                )
+            )
+
+            if (
+                memory_context.status
+                == "available"
+                and memory_context.content
+                is not None
+            ):
+                conversation.insert(
+                    0,
+                    {
+                        "role": "system",
+                        "content": (
+                            memory_context.content
+                        ),
+                    },
+                )
 
         first_turn = await ollama_client.generate(
             conversation,

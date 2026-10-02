@@ -15,6 +15,9 @@ from .tools.file_read_text_policy import (
     ALLOWED_TEXT_EXTENSIONS,
 )
 
+from .memory.remember_intent import (
+    has_memory_remember_intent,
+)
 
 SYSTEM_STATUS_TOOL_NAME = "system.inspect_status"
 SYSTEM_RESOURCES_TOOL_NAME = "system.inspect_resources"
@@ -56,6 +59,7 @@ PROJECT_LIST_TOOL_NAME = "projects.list"
 NOTE_CREATE_TOOL_NAME = "notes.create"
 NOTE_LIST_TOOL_NAME = "notes.list"
 NOTE_GET_TOOL_NAME = "notes.get"
+MEMORY_REMEMBER_TOOL_NAME = "memory.remember"
 
 LIFECYCLE_REST_ACTION_MARKERS = (
     "entra en reposo",
@@ -855,25 +859,6 @@ NOTE_CREATE_ARGUMENT_PATTERNS = (
             r"(?P<content>.+?)\s*$"
         ),
         re.IGNORECASE | re.DOTALL,
-    ),
-)
-
-PERSISTENT_MEMORY_REQUEST_PATTERNS = (
-    re.compile(
-        (
-            r"^\s*¿?\s*"
-            r"(?:(?:puedes|podrias|podrías)\s+)?"
-            r"(?:recuerda|recordar)\s+que\b"
-        ),
-        re.IGNORECASE,
-    ),
-    re.compile(
-        r"^\s*¿?\s*no\s+olvides\s+que\b",
-        re.IGNORECASE,
-    ),
-    re.compile(
-        r"^\s*¿?\s*guarda\s+en\s+tu\s+memoria\b",
-        re.IGNORECASE,
     ),
 )
 
@@ -2239,11 +2224,8 @@ def requested_note_create_arguments(
 def requests_persistent_memory(
     message: str,
 ) -> bool:
-    return any(
-        pattern.search(message) is not None
-        for pattern
-        in PERSISTENT_MEMORY_REQUEST_PATTERNS
-    )
+    return has_memory_remember_intent(message)
+
 
 def has_note_list_intent(
     message: str,
@@ -2521,6 +2503,9 @@ def _select_requested_tool(
 
     if requests_project_list(message):
         return (PROJECT_LIST_TOOL_NAME,)
+
+    if requests_persistent_memory(message):
+        return (MEMORY_REMEMBER_TOOL_NAME,)
 
     if requests_note_create(message):
         return (NOTE_CREATE_TOOL_NAME,)

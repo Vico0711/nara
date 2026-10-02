@@ -9,6 +9,11 @@ from ..config import (
     AUTHORIZED_APPLICATIONS,
     AUTHORIZED_FILE_ROOTS,
 )
+from ..memory.store import (
+    MAX_MEMORY_CONTENT_LENGTH,
+    MAX_MEMORY_SUMMARY_LENGTH,
+    MAX_MEMORY_TOPIC_LENGTH,
+)
 from .file_read_text_policy import (
     ALLOWED_TEXT_EXTENSIONS,
     MAX_RETURNED_CHARACTERS,
@@ -113,6 +118,150 @@ NOTE_SUMMARY_SCHEMA = {
         "is_active",
         "created_at",
         "updated_at",
+    ],
+    "additionalProperties": False,
+}
+
+MEMORY_REMEMBER_OUTPUT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "memory_id": {
+            "type": "string",
+            "minLength": 36,
+            "maxLength": 36,
+        },
+        "memory_type": {
+            "enum": [
+                "semantic",
+                "episodic",
+            ],
+        },
+        "scope_type": {
+            "enum": ["personal"],
+        },
+        "project_id": {
+            "type": "null",
+        },
+        "topic": {
+            "anyOf": [
+                {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": (
+                        MAX_MEMORY_TOPIC_LENGTH
+                    ),
+                },
+                {
+                    "type": "null",
+                },
+            ],
+        },
+        "summary": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": (
+                MAX_MEMORY_SUMMARY_LENGTH
+            ),
+        },
+        "content": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": (
+                MAX_MEMORY_CONTENT_LENGTH
+            ),
+        },
+        "confidence": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+        },
+        "sensitivity": {
+            "enum": [
+                "standard",
+                "sensitive",
+            ],
+        },
+        "confirmation_status": {
+            "enum": ["confirmed"],
+        },
+        "is_active": {
+            "type": "boolean",
+            "enum": [True],
+        },
+        "current_version": {
+            "type": "integer",
+            "minimum": 1,
+        },
+        "created_at": {
+            "type": "string",
+            "minLength": 1,
+        },
+        "updated_at": {
+            "type": "string",
+            "minLength": 1,
+        },
+        "indexing_status": {
+            "enum": [
+                "indexed",
+                "unavailable",
+            ],
+        },
+        "indexing_detail": {
+            "anyOf": [
+                {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1_000,
+                },
+                {
+                    "type": "null",
+                },
+            ],
+        },
+        "embedding_provider": {
+            "type": "string",
+            "minLength": 1,
+        },
+        "embedding_model": {
+            "type": "string",
+            "minLength": 1,
+        },
+        "embedding_available": {
+            "type": "boolean",
+        },
+        "embedding_dimensions": {
+            "anyOf": [
+                {
+                    "type": "integer",
+                    "minimum": 1,
+                },
+                {
+                    "type": "null",
+                },
+            ],
+        },
+    },
+    "required": [
+        "memory_id",
+        "memory_type",
+        "scope_type",
+        "project_id",
+        "topic",
+        "summary",
+        "content",
+        "confidence",
+        "sensitivity",
+        "confirmation_status",
+        "is_active",
+        "current_version",
+        "created_at",
+        "updated_at",
+        "indexing_status",
+        "indexing_detail",
+        "embedding_provider",
+        "embedding_model",
+        "embedding_available",
+        "embedding_dimensions",
     ],
     "additionalProperties": False,
 }
@@ -2037,5 +2186,72 @@ tool_registry.register(
             ],
             "additionalProperties": False,
         },
+    )
+)
+
+tool_registry.register(
+    ToolContract(
+        name="memory.remember",
+        display_name="Recordar información personal",
+        description=(
+            "Guarda una memoria personal explícitamente "
+            "solicitada por el usuario después de recibir "
+            "confirmación."
+        ),
+        version="0.1.0",
+        capability="memory",
+        action="remember",
+        risk_level=ToolRiskLevel.LOW,
+        confirmation_mode=ConfirmationMode.ALWAYS,
+        availability=ToolAvailability.AVAILABLE,
+        timeout_seconds=30,
+        input_schema={
+            "type": "object",
+            "properties": {
+                "memory_type": {
+                    "enum": [
+                        "semantic",
+                        "episodic",
+                    ],
+                },
+                "summary": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": (
+                        MAX_MEMORY_SUMMARY_LENGTH
+                    ),
+                },
+                "content": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": (
+                        MAX_MEMORY_CONTENT_LENGTH
+                    ),
+                },
+                "sensitivity": {
+                    "enum": [
+                        "standard",
+                        "sensitive",
+                    ],
+                },
+                "topic": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": (
+                        MAX_MEMORY_TOPIC_LENGTH
+                    ),
+                },
+            },
+            "required": [
+                "memory_type",
+                "summary",
+                "content",
+                "sensitivity",
+            ],
+            "additionalProperties": False,
+        },
+        output_schema=(
+            MEMORY_REMEMBER_OUTPUT_SCHEMA
+        ),
     )
 )

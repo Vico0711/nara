@@ -8,6 +8,10 @@ from .memory.conversation_context import (
     memory_conversation_context_service,
 )
 
+from .memory.remember_proposal import (
+    prepare_memory_remember_arguments,
+)
+
 from .ollama_client import OllamaError, OllamaTurn, ollama_client
 from .schemas import (
     ChatResponse,
@@ -88,6 +92,7 @@ PROJECT_LIST_TOOL_NAME = "projects.list"
 NOTE_CREATE_TOOL_NAME = "notes.create"
 NOTE_LIST_TOOL_NAME = "notes.list"
 NOTE_GET_TOOL_NAME = "notes.get"
+MEMORY_REMEMBER_TOOL_NAME = "memory.remember"
 
 
 FILE_READ_CONTENT_START = (
@@ -115,6 +120,13 @@ NOTE_CONTEXT_PLACEHOLDER = (
     "NARA mostró información verificada de sus notas "
     "internas. Los títulos y contenidos se omitieron "
     "de este contexto conversacional por seguridad."
+)
+
+MEMORY_CONTENT_START = (
+    "— INICIO DE LA MEMORIA PROPUESTA —"
+)
+MEMORY_CONTENT_END = (
+    "— FIN DE LA MEMORIA PROPUESTA —"
 )
 
 DIAGNOSTIC_CHECK_NAMES = {
@@ -2512,24 +2524,6 @@ class ConversationOrchestrator:
         )
 
         if (
-            persistent_memory_request
-            and not selected_tool_names
-        ):
-            return ChatResponse(
-                reply=(
-                    "Puedo tener en cuenta esa información "
-                    "durante esta conversación, pero todavía "
-                    "no puedo guardarla como memoria personal "
-                    "para conversaciones futuras.\n\n"
-                    "Si quieres conservarla en la base de "
-                    "datos, pídeme explícitamente que cree "
-                    "una nota interna."
-                ),
-                model=first_turn.model,
-                duration_ms=first_turn.duration_ms,
-            )
-
-        if (
             project_register_intent
             and safe_project_register_arguments
             is None
@@ -2614,6 +2608,17 @@ class ConversationOrchestrator:
         if not first_turn.tool_calls:
             if selected_tool_names:
                 if (
+                    MEMORY_REMEMBER_TOOL_NAME
+                    in selected_tool_names
+                ):
+                    reply = (
+                        "Identifiqué que solicitaste "
+                        "guardar una memoria, pero no pude "
+                        "preparar una propuesta válida y "
+                        "confirmable. No guardé ninguna "
+                        "información."
+                    )
+                elif (
                     NOTE_CREATE_TOOL_NAME
                     in selected_tool_names
                 ):
@@ -2891,6 +2896,35 @@ class ConversationOrchestrator:
             # adicionales inventados por Ollama.
             proposal_arguments = {}
 
+        if call.name == MEMORY_REMEMBER_TOOL_NAME:
+            expected_memory_arguments = (
+                prepare_memory_remember_arguments(
+                    latest_message.content,
+                    call.arguments,
+                )
+            )
+
+            if expected_memory_arguments is None:
+                return ChatResponse(
+                    reply=(
+                        "No preparé la memoria porque no "
+                        "pude identificar de forma segura "
+                        "el contenido exacto que solicitaste "
+                        "guardar. No guardé ninguna "
+                        "información."
+                    ),
+                    model=first_turn.model,
+                    duration_ms=first_turn.duration_ms,
+                )
+
+            # El contenido y el resumen proceden del
+            # mensaje original. Ollama solo puede proponer
+            # metadatos restringidos que después se muestran
+            # al usuario para su confirmación.
+            proposal_arguments = (
+                expected_memory_arguments
+            )
+
         if call.name == NOTE_CREATE_TOOL_NAME:
             expected_note_arguments = (
                 requested_note_create_arguments(
@@ -3078,6 +3112,86 @@ class ConversationOrchestrator:
 
             elif (
                 result.tool_name
+                == MEMORY_REMEMBER_TOOL_NAME
+            ):
+                memory_type = str(
+                    proposal_arguments.get(
+                        "memory_type"
+                    )
+                    or "semantic"
+                )
+                sensitivity = str(
+                    proposal_arguments.get(
+                        "sensitivity"
+                    )
+                    or "standard"
+                )
+                summary = str(
+                    proposal_arguments.get("summary")
+                    or ""
+                )
+                content = str(
+                    proposal_arguments.get("content")
+                    or ""
+                )
+                topic = proposal_arguments.get(
+                    "topic"
+                )
+
+                type_label = {
+                    "semantic": "Semántica",
+                    "episodic": "Episódica",
+                }.get(
+                    memory_type,
+                    memory_type,
+                )
+
+                sensitivity_label = {
+                    "standard": "Estándar",
+                    "sensitive": "Sensible",
+                }.get(
+                    sensitivity,
+                    sensitivity,
+                )
+
+                memory_lines = [
+                    (
+                        "La memoria personal está "
+                        "preparada, pero necesita tu "
+                        "confirmación antes de guardarse."
+                    ),
+                    "",
+                    MEMORY_CONTENT_START,
+                    f"• Tipo: {type_label}",
+                    (
+                        "• Sensibilidad: "
+                        f"{sensitivity_label}"
+                    ),
+                ]
+
+                if isinstance(topic, str) and topic:
+                    memory_lines.append(
+                        f"• Tema: {topic}"
+                    )
+
+                memory_lines.extend(
+                    [
+                        f"• Resumen: {summary}",
+                        "• Contenido:",
+                        content,
+                        MEMORY_CONTENT_END,
+                        "",
+                        (
+                            "Revisa estos datos antes de "
+                            "aprobar o rechazar la memoria."
+                        ),
+                    ]
+                )
+
+                reply = "\n".join(memory_lines)
+
+            elif (
+                result.tool_name
                 == NOTE_CREATE_TOOL_NAME
             ):
                 title = _normalize_note_display_text(
@@ -3146,6 +3260,14 @@ class ConversationOrchestrator:
             ):
                 reply = (
                     "No pude consultar los proyectos. "
+                    f"{result.summary}"
+                )
+            elif (
+                result.tool_name
+                == MEMORY_REMEMBER_TOOL_NAME
+            ):
+                reply = (
+                    "No pude guardar la memoria. "
                     f"{result.summary}"
                 )
             elif (
@@ -3287,6 +3409,33 @@ class ConversationOrchestrator:
                 reply=_build_project_register_reply(
                     result.data
                 ),
+                model=first_turn.model,
+                duration_ms=first_turn.duration_ms,
+                tool_activity=activity,
+            )
+
+        if (
+            result.tool_name
+            == MEMORY_REMEMBER_TOOL_NAME
+        ):
+            if (
+                result.data.get("indexing_status")
+                == "unavailable"
+            ):
+                reply = (
+                    "Guardé y verifiqué la memoria "
+                    "personal. El índice semántico no "
+                    "estuvo disponible, pero podrá "
+                    "generarse posteriormente."
+                )
+            else:
+                reply = (
+                    "Guardé, verifiqué e indexé la "
+                    "memoria personal."
+                )
+
+            return ChatResponse(
+                reply=reply,
                 model=first_turn.model,
                 duration_ms=first_turn.duration_ms,
                 tool_activity=activity,

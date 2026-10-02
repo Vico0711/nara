@@ -40,6 +40,7 @@ AVAILABLE_CONFIRMATION_TOOLS = (
     "applications.focus",
     "projects.register",
     "notes.create",
+    "memory.remember",
 )
 
 AVAILABLE_TOOLS = (
@@ -678,6 +679,15 @@ def test_low_risk_action_requires_confirmation(
             "content": (
                 "Continuar la integración de notas."
             ),
+        },
+        "memory.remember": {
+            "memory_type": "semantic",
+            "summary": "Preferencia visual",
+            "content": (
+                "Adrián prefiere interfaces oscuras."
+            ),
+            "sensitivity": "standard",
+            "topic": "Interfaz",
         },
     }
 

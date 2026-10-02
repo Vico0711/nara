@@ -1,16 +1,31 @@
 import asyncio
+from datetime import datetime, timedelta, timezone
 
 import app.conversation_orchestrator as orchestrator_module
 
 from app.memory.conversation_context import (
     MemoryConversationContext,
 )
-from app.ollama_client import OllamaTurn
+from app.ollama_client import (
+    OllamaToolCall,
+    OllamaTurn,
+)
 from app.schemas import ConversationMessage
+from app.tools.runtime import (
+    ToolRunResult,
+    ToolRunStatus,
+)
 
 
 class FakeOllamaClient:
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        tool_calls: tuple[
+            OllamaToolCall,
+            ...,
+        ] = (),
+    ) -> None:
+        self._tool_calls = tool_calls
         self.calls: list[
             dict[str, object]
         ] = []
@@ -31,17 +46,21 @@ class FakeOllamaClient:
             }
         )
 
+        content = (
+            ""
+            if self._tool_calls
+            else "Respuesta conversacional."
+        )
+
         return OllamaTurn(
-            content="Respuesta conversacional.",
+            content=content,
             model="llama-test",
             duration_ms=5,
             assistant_message={
                 "role": "assistant",
-                "content": (
-                    "Respuesta conversacional."
-                ),
+                "content": content,
             },
-            tool_calls=(),
+            tool_calls=self._tool_calls,
         )
 
 
@@ -59,19 +78,44 @@ class FakeMemoryContextService:
         self,
         query: str,
         *,
-        project_context_id=None,
+        project_id=None,
     ) -> MemoryConversationContext:
         self.calls.append(
             {
                 "query": query,
-                "project_context_id": (
-                    project_context_id
-                ),
+                "project_context_id": project_id,
             }
         )
 
         return self._context
 
+class FakeToolRuntime:
+    def __init__(self) -> None:
+        self.calls = []
+
+    async def run(
+        self,
+        proposal,
+    ) -> ToolRunResult:
+        self.calls.append(proposal)
+
+        now = datetime.now(timezone.utc)
+
+        return ToolRunResult(
+            request_id=proposal.request_id,
+            tool_name=proposal.tool_name,
+            status=(
+                ToolRunStatus.CONFIRMATION_REQUIRED
+            ),
+            summary=(
+                "La memoria necesita confirmación."
+            ),
+            confirmation_expires_at=(
+                now + timedelta(seconds=120)
+            ),
+            started_at=now,
+            completed_at=now,
+        )
 
 def available_context() -> (
     MemoryConversationContext
@@ -298,9 +342,103 @@ def test_does_not_retrieve_memory_for_persistence_request(
     assert fake_memory.calls == []
     assert len(fake_ollama.calls) == 1
     assert (
-        "todavía no puedo guardarla"
+        "guardar una memoria"
         in response.reply
     )
+    assert (
+        "No guardé ninguna información"
+        in response.reply
+    )
+
+
+def test_prepares_exact_memory_for_confirmation(
+    monkeypatch,
+) -> None:
+    tool_call = OllamaToolCall(
+        name=(
+            orchestrator_module
+            .MEMORY_REMEMBER_TOOL_NAME
+        ),
+        arguments={
+            "memory_type": "semantic",
+            "summary": "Resumen inventado",
+            "content": "Contenido inventado",
+            "sensitivity": "standard",
+            "topic": "  Preferencias  ",
+            "unexpected": "ignored",
+        },
+    )
+
+    fake_ollama = FakeOllamaClient(
+        tool_calls=(tool_call,)
+    )
+    fake_memory = FakeMemoryContextService(
+        available_context()
+    )
+    fake_runtime = FakeToolRuntime()
+
+    monkeypatch.setattr(
+        orchestrator_module,
+        "ollama_client",
+        fake_ollama,
+    )
+    monkeypatch.setattr(
+        orchestrator_module,
+        "memory_conversation_context_service",
+        fake_memory,
+    )
+    monkeypatch.setattr(
+        orchestrator_module,
+        "tool_runtime",
+        fake_runtime,
+    )
+
+    response = asyncio.run(
+        orchestrator_module
+        .ConversationOrchestrator()
+        .chat(
+            build_messages(
+                "Recuerda que mi color favorito "
+                "es azul."
+            )
+        )
+    )
+
+    assert fake_memory.calls == []
+    assert len(fake_runtime.calls) == 1
+
+    proposal = fake_runtime.calls[0]
+
+    assert proposal.tool_name == (
+        orchestrator_module
+        .MEMORY_REMEMBER_TOOL_NAME
+    )
+    assert proposal.arguments == {
+        "memory_type": "semantic",
+        "summary": (
+            "mi color favorito es azul."
+        ),
+        "content": (
+            "mi color favorito es azul."
+        ),
+        "sensitivity": "standard",
+        "topic": "Preferencias",
+    }
+
+    assert response.tool_activity is not None
+    assert response.tool_activity.status == (
+        "confirmation_required"
+    )
+    assert (
+        "necesita tu confirmación"
+        in response.reply
+    )
+    assert (
+        "mi color favorito es azul."
+        in response.reply
+    )
+    assert "Contenido inventado" not in response.reply
+    assert "Resumen inventado" not in response.reply
 
 
 def test_does_not_retrieve_memory_for_tool_request(

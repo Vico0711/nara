@@ -12,6 +12,7 @@ from app.tool_intent_router import (
     NOTE_CREATE_TOOL_NAME,
     NOTE_GET_TOOL_NAME,
     NOTE_LIST_TOOL_NAME,
+    MEMORY_REMEMBER_TOOL_NAME,
     SYSTEM_DIAGNOSTICS_TOOL_NAME,
     SYSTEM_GPU_TOOL_NAME,
     SYSTEM_PROCESSES_TOOL_NAME,
@@ -1909,13 +1910,18 @@ def test_does_not_use_notes_for_memory_request(
     message = (
         "Recuerda que prefiero trabajar por la tarde."
     )
+
     assert requests_persistent_memory(
         message
     ) is True
+
     assert has_note_create_intent(message) is False
+
     assert select_tool_names(
         build_messages(message)
-    ) == ()
+    ) == (
+        MEMORY_REMEMBER_TOOL_NAME,
+    )
 
 
 def test_selects_note_list() -> None:

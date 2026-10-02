@@ -4303,7 +4303,7 @@ def test_does_not_claim_note_without_tool_call(
     assert "La nota fue guardada" not in response.reply
     assert fake_runtime.proposals == []
 
-def test_does_not_promise_persistent_memory(
+def test_does_not_claim_memory_without_tool_call(
     monkeypatch,
 ) -> None:
     fake_ollama = FakeOllamaClient(
@@ -4340,13 +4340,10 @@ def test_does_not_promise_persistent_memory(
     )
 
     assert response.reply == (
-        "Puedo tener en cuenta esa información "
-        "durante esta conversación, pero todavía "
-        "no puedo guardarla como memoria personal "
-        "para conversaciones futuras.\n\n"
-        "Si quieres conservarla en la base de "
-        "datos, pídeme explícitamente que cree "
-        "una nota interna."
+        "Identifiqué que solicitaste guardar una "
+        "memoria, pero no pude preparar una propuesta "
+        "válida y confirmable. No guardé ninguna "
+        "información."
     )
     assert "Me aseguraré" not in response.reply
     assert fake_runtime.proposals == []

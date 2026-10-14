@@ -266,6 +266,239 @@ MEMORY_REMEMBER_OUTPUT_SCHEMA = {
     "additionalProperties": False,
 }
 
+MEMORY_LIST_ITEM_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "memory_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+        },
+        "memory_type": {
+            "enum": [
+                "semantic",
+                "episodic",
+                "procedural",
+            ],
+        },
+        "scope_type": {
+            "enum": [
+                "global",
+                "personal",
+            ],
+        },
+        "project_id": {
+            "type": "null",
+        },
+        "topic": {
+            "anyOf": [
+                {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": (
+                        MAX_MEMORY_TOPIC_LENGTH
+                    ),
+                },
+                {
+                    "type": "null",
+                },
+            ],
+        },
+        "summary": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": (
+                MAX_MEMORY_SUMMARY_LENGTH
+            ),
+        },
+        "sensitivity": {
+            "enum": ["standard"],
+        },
+        "is_active": {
+            "type": "boolean",
+            "enum": [True],
+        },
+        "current_version": {
+            "type": "integer",
+            "minimum": 1,
+        },
+        "created_at": {
+            "type": "string",
+            "minLength": 1,
+        },
+        "updated_at": {
+            "type": "string",
+            "minLength": 1,
+        },
+    },
+    "required": [
+        "memory_id",
+        "memory_type",
+        "scope_type",
+        "project_id",
+        "topic",
+        "summary",
+        "sensitivity",
+        "is_active",
+        "current_version",
+        "created_at",
+        "updated_at",
+    ],
+    "additionalProperties": False,
+}
+
+MEMORY_INSPECT_RECORD_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "memory_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+        },
+        "memory_type": {
+            "enum": [
+                "semantic",
+                "episodic",
+                "procedural",
+            ],
+        },
+        "scope_type": {
+            "enum": [
+                "global",
+                "personal",
+            ],
+        },
+        "project_id": {
+            "type": "null",
+        },
+        "topic": {
+            "anyOf": [
+                {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": (
+                        MAX_MEMORY_TOPIC_LENGTH
+                    ),
+                },
+                {
+                    "type": "null",
+                },
+            ],
+        },
+        "source_type": {
+            "type": "string",
+            "minLength": 1,
+        },
+        "confidence": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+        },
+        "sensitivity": {
+            "enum": ["standard"],
+        },
+        "confirmation_status": {
+            "enum": [
+                "not_required",
+                "confirmed",
+            ],
+        },
+        "expires_at": {
+            "anyOf": [
+                {
+                    "type": "string",
+                    "minLength": 1,
+                },
+                {
+                    "type": "null",
+                },
+            ],
+        },
+        "is_active": {
+            "type": "boolean",
+            "enum": [True],
+        },
+        "current_version": {
+            "type": "integer",
+            "minimum": 1,
+        },
+        "summary": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": (
+                MAX_MEMORY_SUMMARY_LENGTH
+            ),
+        },
+        "content": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": (
+                MAX_MEMORY_CONTENT_LENGTH
+            ),
+        },
+        "change_kind": {
+            "enum": [
+                "created",
+                "corrected",
+                "consolidated",
+            ],
+        },
+        "change_reason": {
+            "anyOf": [
+                {
+                    "type": "string",
+                    "minLength": 1,
+                },
+                {
+                    "type": "null",
+                },
+            ],
+        },
+        "created_by": {
+            "enum": [
+                "user",
+                "nara",
+                "system",
+            ],
+        },
+        "created_at": {
+            "type": "string",
+            "minLength": 1,
+        },
+        "updated_at": {
+            "type": "string",
+            "minLength": 1,
+        },
+        "version_created_at": {
+            "type": "string",
+            "minLength": 1,
+        },
+    },
+    "required": [
+        "memory_id",
+        "memory_type",
+        "scope_type",
+        "project_id",
+        "topic",
+        "source_type",
+        "confidence",
+        "sensitivity",
+        "confirmation_status",
+        "expires_at",
+        "is_active",
+        "current_version",
+        "summary",
+        "content",
+        "change_kind",
+        "change_reason",
+        "created_by",
+        "created_at",
+        "updated_at",
+        "version_created_at",
+    ],
+    "additionalProperties": False,
+}
+
 tool_registry.register(
     ToolContract(
         name="system.inspect_status",
@@ -2183,6 +2416,174 @@ tool_registry.register(
                 "note_id",
                 "found",
                 "note",
+            ],
+            "additionalProperties": False,
+        },
+    )
+)
+
+tool_registry.register(
+    ToolContract(
+        name="memory.list",
+        display_name="Listar memorias disponibles",
+        description=(
+            "Lista resúmenes de memorias activas, vigentes "
+            "y de sensibilidad estándar dentro del contexto "
+            "personal o global autorizado."
+        ),
+        version="0.1.0",
+        capability="memory",
+        action="list",
+        risk_level=ToolRiskLevel.READ_ONLY,
+        confirmation_mode=ConfirmationMode.NEVER,
+        availability=ToolAvailability.AVAILABLE,
+        timeout_seconds=10,
+        input_schema={
+            "type": "object",
+            "properties": {
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 50,
+                    "default": 20,
+                },
+                "memory_type": {
+                    "enum": [
+                        "semantic",
+                        "episodic",
+                        "procedural",
+                    ],
+                },
+                "topic": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": (
+                        MAX_MEMORY_TOPIC_LENGTH
+                    ),
+                },
+            },
+            "required": [],
+            "additionalProperties": False,
+        },
+        output_schema={
+            "type": "object",
+            "properties": {
+                "captured_at": {
+                    "type": "string",
+                    "minLength": 1,
+                },
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 50,
+                },
+                "memory_type": {
+                    "anyOf": [
+                        {
+                            "enum": [
+                                "semantic",
+                                "episodic",
+                                "procedural",
+                            ],
+                        },
+                        {
+                            "type": "null",
+                        },
+                    ],
+                },
+                "topic": {
+                    "anyOf": [
+                        {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": (
+                                MAX_MEMORY_TOPIC_LENGTH
+                            ),
+                        },
+                        {
+                            "type": "null",
+                        },
+                    ],
+                },
+                "memory_count": {
+                    "type": "integer",
+                    "minimum": 0,
+                },
+                "memories": {
+                    "type": "array",
+                    "items": MEMORY_LIST_ITEM_SCHEMA,
+                },
+            },
+            "required": [
+                "captured_at",
+                "limit",
+                "memory_type",
+                "topic",
+                "memory_count",
+                "memories",
+            ],
+            "additionalProperties": False,
+        },
+    )
+)
+
+tool_registry.register(
+    ToolContract(
+        name="memory.inspect",
+        display_name="Consultar una memoria",
+        description=(
+            "Consulta el contenido completo de una memoria "
+            "activa y de sensibilidad estándar dentro del "
+            "contexto personal o global autorizado."
+        ),
+        version="0.1.0",
+        capability="memory",
+        action="inspect",
+        risk_level=ToolRiskLevel.READ_ONLY,
+        confirmation_mode=ConfirmationMode.NEVER,
+        availability=ToolAvailability.AVAILABLE,
+        timeout_seconds=10,
+        input_schema={
+            "type": "object",
+            "properties": {
+                "memory_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                },
+            },
+            "required": ["memory_id"],
+            "additionalProperties": False,
+        },
+        output_schema={
+            "type": "object",
+            "properties": {
+                "checked_at": {
+                    "type": "string",
+                    "minLength": 1,
+                },
+                "memory_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                },
+                "found": {
+                    "type": "boolean",
+                },
+                "memory": {
+                    "anyOf": [
+                        MEMORY_INSPECT_RECORD_SCHEMA,
+                        {
+                            "type": "null",
+                        },
+                    ],
+                },
+            },
+            "required": [
+                "checked_at",
+                "memory_id",
+                "found",
+                "memory",
             ],
             "additionalProperties": False,
         },

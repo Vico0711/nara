@@ -19,6 +19,14 @@ from .memory.remember_intent import (
     has_memory_remember_intent,
 )
 
+from .memory.read_intent import (
+    has_memory_inspect_intent,
+    has_memory_list_intent,
+    requested_memory_id,
+    requested_memory_inspect_arguments,
+    requested_memory_list_arguments,
+)
+
 SYSTEM_STATUS_TOOL_NAME = "system.inspect_status"
 SYSTEM_RESOURCES_TOOL_NAME = "system.inspect_resources"
 SYSTEM_GPU_TOOL_NAME = "system.inspect_gpu"
@@ -59,6 +67,8 @@ PROJECT_LIST_TOOL_NAME = "projects.list"
 NOTE_CREATE_TOOL_NAME = "notes.create"
 NOTE_LIST_TOOL_NAME = "notes.list"
 NOTE_GET_TOOL_NAME = "notes.get"
+MEMORY_LIST_TOOL_NAME = "memory.list"
+MEMORY_INSPECT_TOOL_NAME = "memory.inspect"
 MEMORY_REMEMBER_TOOL_NAME = "memory.remember"
 
 LIFECYCLE_REST_ACTION_MARKERS = (
@@ -2226,6 +2236,16 @@ def requests_persistent_memory(
 ) -> bool:
     return has_memory_remember_intent(message)
 
+def requests_memory_list(
+    message: str,
+) -> bool:
+    return has_memory_list_intent(message)
+
+
+def requests_memory_inspect(
+    message: str,
+) -> bool:
+    return has_memory_inspect_intent(message)
 
 def has_note_list_intent(
     message: str,
@@ -2506,6 +2526,12 @@ def _select_requested_tool(
 
     if requests_persistent_memory(message):
         return (MEMORY_REMEMBER_TOOL_NAME,)
+
+    if requests_memory_inspect(message):
+        return (MEMORY_INSPECT_TOOL_NAME,)
+
+    if requests_memory_list(message):
+        return (MEMORY_LIST_TOOL_NAME,)
 
     if requests_note_create(message):
         return (NOTE_CREATE_TOOL_NAME,)

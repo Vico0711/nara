@@ -84,6 +84,14 @@ from .note_get import (
     execute_note_get,
     verify_note_get,
 )
+from .memory_list import (
+    execute_memory_list,
+    verify_memory_list,
+)
+from .memory_inspect import (
+    execute_memory_inspect,
+    verify_memory_inspect,
+)
 from .memory_remember import (
     execute_memory_remember,
     verify_memory_remember,
@@ -125,6 +133,8 @@ PROJECT_REGISTER_TOOL_NAME = (
 NOTE_CREATE_TOOL_NAME = "notes.create"
 NOTE_LIST_TOOL_NAME = "notes.list"
 NOTE_GET_TOOL_NAME = "notes.get"
+MEMORY_LIST_TOOL_NAME = "memory.list"
+MEMORY_INSPECT_TOOL_NAME = "memory.inspect"
 MEMORY_REMEMBER_TOOL_NAME = "memory.remember"
 
 def register_builtin_tools() -> None:
@@ -414,6 +424,38 @@ def register_builtin_tools() -> None:
         tool_verifier_registry.register(
             NOTE_GET_TOOL_NAME,
             verify_note_get,
+        )
+
+    if tool_executor_registry.get(
+        MEMORY_LIST_TOOL_NAME
+    ) is None:
+        tool_executor_registry.register(
+            MEMORY_LIST_TOOL_NAME,
+            execute_memory_list,
+        )
+
+    if tool_verifier_registry.get(
+        MEMORY_LIST_TOOL_NAME
+    ) is None:
+        tool_verifier_registry.register(
+            MEMORY_LIST_TOOL_NAME,
+            verify_memory_list,
+        )
+
+    if tool_executor_registry.get(
+        MEMORY_INSPECT_TOOL_NAME
+    ) is None:
+        tool_executor_registry.register(
+            MEMORY_INSPECT_TOOL_NAME,
+            execute_memory_inspect,
+        )
+
+    if tool_verifier_registry.get(
+        MEMORY_INSPECT_TOOL_NAME
+    ) is None:
+        tool_verifier_registry.register(
+            MEMORY_INSPECT_TOOL_NAME,
+            verify_memory_inspect,
         )
 
     if tool_executor_registry.get(

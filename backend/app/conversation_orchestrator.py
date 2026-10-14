@@ -12,6 +12,15 @@ from .memory.remember_proposal import (
     prepare_memory_remember_arguments,
 )
 
+from .memory.read_replies import (
+    MEMORY_READ_CONTENT_START,
+    MEMORY_READ_CONTENT_END,
+    MEMORY_READ_CONTEXT_PLACEHOLDER,
+    build_memory_inspect_reply,
+    build_memory_list_reply,
+    is_memory_read_reply,
+)
+
 from .ollama_client import OllamaError, OllamaTurn, ollama_client
 from .schemas import (
     ChatResponse,
@@ -45,6 +54,8 @@ from .tool_intent_router import (
     requested_project_register_arguments,
     requested_note_create_arguments,
     requested_note_id,
+    requested_memory_inspect_arguments,
+    requested_memory_list_arguments,
     requests_persistent_memory,
     requests_lifecycle_rest,
     requests_lifecycle_rest_guidance,
@@ -92,6 +103,8 @@ PROJECT_LIST_TOOL_NAME = "projects.list"
 NOTE_CREATE_TOOL_NAME = "notes.create"
 NOTE_LIST_TOOL_NAME = "notes.list"
 NOTE_GET_TOOL_NAME = "notes.get"
+MEMORY_LIST_TOOL_NAME = "memory.list"
+MEMORY_INSPECT_TOOL_NAME = "memory.inspect"
 MEMORY_REMEMBER_TOOL_NAME = "memory.remember"
 
 
@@ -2357,6 +2370,14 @@ class ConversationOrchestrator:
             ):
                 content = NOTE_CONTEXT_PLACEHOLDER
 
+            elif (
+                message.role == "assistant"
+                and is_memory_read_reply(content)
+            ):
+                content = (
+                    MEMORY_READ_CONTEXT_PLACEHOLDER
+                )
+
             conversation.append(
                 {
                     "role": message.role,
@@ -2430,6 +2451,26 @@ class ConversationOrchestrator:
 
         persistent_memory_request = (
             requests_persistent_memory(
+                latest_message.content
+            )
+        )
+
+        memory_list_intent = (
+            MEMORY_LIST_TOOL_NAME
+            in selected_tool_names
+        )
+        safe_memory_list_arguments = (
+            requested_memory_list_arguments(
+                latest_message.content
+            )
+        )
+
+        memory_inspect_intent = (
+            MEMORY_INSPECT_TOOL_NAME
+            in selected_tool_names
+        )
+        safe_memory_inspect_arguments = (
+            requested_memory_inspect_arguments(
                 latest_message.content
             )
         )
@@ -2522,6 +2563,37 @@ class ConversationOrchestrator:
             conversation,
             tools=selected_tools or None,
         )
+
+        if (
+            memory_list_intent
+            and safe_memory_list_arguments is None
+        ):
+            return ChatResponse(
+                reply=(
+                    "No ejecuté el listado porque los "
+                    "filtros de memoria solicitados no "
+                    "son válidos. Indica entre 1 y 50 "
+                    "memorias y, si deseas filtrar por "
+                    "tipo, selecciona únicamente uno."
+                ),
+                model=first_turn.model,
+                duration_ms=first_turn.duration_ms,
+            )
+
+        if (
+            memory_inspect_intent
+            and safe_memory_inspect_arguments is None
+        ):
+            return ChatResponse(
+                reply=(
+                    "No ejecuté la consulta porque no "
+                    "pude identificar de forma segura "
+                    "el identificador de la memoria "
+                    "solicitada."
+                ),
+                model=first_turn.model,
+                duration_ms=first_turn.duration_ms,
+            )
 
         if (
             project_register_intent
@@ -2617,6 +2689,19 @@ class ConversationOrchestrator:
                         "preparar una propuesta válida y "
                         "confirmable. No guardé ninguna "
                         "información."
+                    )
+                elif (
+                    MEMORY_LIST_TOOL_NAME
+                    in selected_tool_names
+                    or MEMORY_INSPECT_TOOL_NAME
+                    in selected_tool_names
+                ):
+                    reply = (
+                        "Identifiqué que solicitaste "
+                        "consultar la memoria local, pero "
+                        "no pude preparar la herramienta "
+                        "de forma segura. No asumiré ni "
+                        "inventaré recuerdos."
                     )
                 elif (
                     NOTE_CREATE_TOOL_NAME
@@ -2895,6 +2980,42 @@ class ConversationOrchestrator:
             # predeterminados. No se aceptan argumentos
             # adicionales inventados por Ollama.
             proposal_arguments = {}
+
+        if call.name == MEMORY_LIST_TOOL_NAME:
+            if safe_memory_list_arguments is None:
+                return ChatResponse(
+                    reply=(
+                        "No ejecuté el listado porque no "
+                        "pude preparar filtros de memoria "
+                        "seguros."
+                    ),
+                    model=first_turn.model,
+                    duration_ms=first_turn.duration_ms,
+                )
+
+            # Los filtros proceden exclusivamente del
+            # analizador determinista, no de Ollama.
+            proposal_arguments = (
+                safe_memory_list_arguments
+            )
+
+        if call.name == MEMORY_INSPECT_TOOL_NAME:
+            if safe_memory_inspect_arguments is None:
+                return ChatResponse(
+                    reply=(
+                        "No ejecuté la consulta porque no "
+                        "pude identificar de forma segura "
+                        "la memoria solicitada."
+                    ),
+                    model=first_turn.model,
+                    duration_ms=first_turn.duration_ms,
+                )
+
+            # El identificador procede exclusivamente del
+            # mensaje del usuario, no de Ollama.
+            proposal_arguments = (
+                safe_memory_inspect_arguments
+            )
 
         if call.name == MEMORY_REMEMBER_TOOL_NAME:
             expected_memory_arguments = (
@@ -3270,6 +3391,14 @@ class ConversationOrchestrator:
                     "No pude guardar la memoria. "
                     f"{result.summary}"
                 )
+            elif result.tool_name in {
+                MEMORY_LIST_TOOL_NAME,
+                MEMORY_INSPECT_TOOL_NAME,
+            }:
+                reply = (
+                    "No pude consultar la memoria local. "
+                    f"{result.summary}"
+                )
             elif (
                 result.tool_name
                 == NOTE_CREATE_TOOL_NAME
@@ -3436,6 +3565,29 @@ class ConversationOrchestrator:
 
             return ChatResponse(
                 reply=reply,
+                model=first_turn.model,
+                duration_ms=first_turn.duration_ms,
+                tool_activity=activity,
+            )
+
+        if result.tool_name == MEMORY_LIST_TOOL_NAME:
+            return ChatResponse(
+                reply=build_memory_list_reply(
+                    result.data
+                ),
+                model=first_turn.model,
+                duration_ms=first_turn.duration_ms,
+                tool_activity=activity,
+            )
+
+        if (
+            result.tool_name
+            == MEMORY_INSPECT_TOOL_NAME
+        ):
+            return ChatResponse(
+                reply=build_memory_inspect_reply(
+                    result.data
+                ),
                 model=first_turn.model,
                 duration_ms=first_turn.duration_ms,
                 tool_activity=activity,

@@ -33,6 +33,8 @@ AVAILABLE_READ_ONLY_TOOLS = (
     "projects.list",
     "notes.list",
     "notes.get",
+    "memory.list",
+    "memory.inspect",
 )
 
 AVAILABLE_CONFIRMATION_TOOLS = (
@@ -189,6 +191,12 @@ def test_supervisor_prepares_available_read_only_tool(
         "files.read_text": {
             "root_id": "desktop",
             "relative_path": "notas.txt",
+        },
+        "memory.list": {
+            "limit": 20,
+        },
+        "memory.inspect": {
+            "memory_id": "memoria-inexistente",
         },
         "notes.list": {
             "limit": 20,

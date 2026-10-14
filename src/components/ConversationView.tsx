@@ -1113,8 +1113,7 @@ export function ConversationView({
                 </form>
 
                 <p className="composer-note">
-                    Contexto temporal de hasta 12 mensajes ·
-                    No se guarda al cerrar NARA
+                    Contexto de sesión de hasta 12 mensajes · Solo las memorias confirmadas persisten
                 </p>
             </div>
         </section>
